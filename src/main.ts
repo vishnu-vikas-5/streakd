@@ -91,12 +91,13 @@ function smartInput(o: { value?: string; label: string; placeholder?: string; id
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
-    if (e.isComposing) return;
-    if (e.key === "Enter") o.submit(input.value);
-    if (e.key === "Escape") o.cancel ? o.cancel() : input.blur();
+    if (e.key === "Escape" && !e.isComposing) o.cancel ? o.cancel() : input.blur();
   });
   void paint();
-  return { root: h("div", { class: "smart" }, ink, input), input, paint };
+  // A real form, because phone keyboards submit one even halfway through a word.
+  const root = h("form", { class: "smart", onsubmit: (e: Event) => { e.preventDefault(); o.submit(input.value); } },
+    h("div", { class: "line-in" }, ink, input), h("button", { type: "submit", class: "send" }, o.value === undefined ? "Add" : "Save"));
+  return { root, input, paint };
 }
 
 // ---- main screen ----
