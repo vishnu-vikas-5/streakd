@@ -1,0 +1,43 @@
+# Streakd
+
+A to-do and focus app for developers, on Mac, Windows and Android. The engine is Rust; the app is about 4 MB.
+
+- **Quick add:** `fix login bug #api !high tomorrow`
+- **Focus mode:** a timer over code rain, a starfield, aurora or synthwave, with rain or brown noise
+- **Streaks:** with freezes you earn, a contribution graph, XP, a daily boss task and achievements
+- **Standup:** yesterday, today and blockers, ready to paste
+- **Mac widget:** your streak, graph and next tasks
+
+Everything stays on your device. There is no account and no tracking.
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| `Cmd/Ctrl+Shift+Space` | Open Streakd from any app |
+| `Cmd/Ctrl+K` | Command menu |
+| `n` | Add a task |
+| `j` `k` | Move through the list |
+| `x` `e` `b` `w` | Done, edit, make boss, mark blocked |
+| `f` `s` | Focus, copy standup |
+
+## Develop
+
+You need Rust and Node 22 or newer.
+
+```
+npm install
+npx tauri dev
+```
+
+To work on the interface in a browser, run `cargo run -p streakd-core --example dev_server` next to `npm run dev`.
+
+| Folder | What it holds |
+| --- | --- |
+| `core` | All the rules, with tests |
+| `src-tauri` | The app shell |
+| `src` | The interface |
+| `widget` | The Mac widget (SwiftUI) |
+| `site` | The download page |
+
+Push a tag such as `v1.0.1` to build and release all three apps. MIT licensed.

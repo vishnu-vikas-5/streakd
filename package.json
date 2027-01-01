@@ -1,0 +1,23 @@
+{
+  "name": "streakd",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test src/timer.test.ts",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@fontsource-variable/instrument-sans": "^6.0.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.2",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-notification": "^2.8.1"
+  }
+}

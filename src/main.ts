@@ -1,0 +1,617 @@
+import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/instrument-sans";
+import "./style.css";
+import { dispatch, highlight, inApp, isAndroid, isMac, type Command, type Settings, type TaskView, type View } from "./api";
+import { burst } from "./burst";
+import { calm, flip, h } from "./dom";
+import { pace, scenes, setScene } from "./scenes";
+import { chime, play, setVolume, sounds } from "./sound";
+import * as T from "./timer";
+
+const app = document.querySelector<HTMLElement>("#app")!;
+const overlay = document.querySelector<HTMLElement>("#overlay")!;
+const toasts = document.querySelector<HTMLElement>("#toasts")!;
+const mod = isMac ? "⌘" : "Ctrl ";
+if (isAndroid) document.documentElement.classList.add("android");
+
+let view: View;
+let tab: "open" | "done" = "open";
+let pane: "tasks" | "progress" = "tasks";
+let filter: string | null = null;
+let selected: number | null = null;
+let editing: number | null = null;
+let timer: T.Timer | null = T.restore(localStorage.getItem("timer"));
+
+// ---- talking to the engine ----
+
+async function send(command: Command): Promise<View | null> {
+  try {
+    const next = await dispatch(command);
+    const old = view?.stats;
+    view = next;
+    render();
+    celebrate(old);
+    return next;
+  } catch (e) {
+    toast(typeof e === "string" ? e : "Something went wrong. Try again.", { bad: true });
+    return null;
+  }
+}
+
+function celebrate(old?: View["stats"]) {
+  const r = view.reward;
+  if (!r) return;
+  toast(`+${r.xp} XP${r.boss ? " for beating the boss" : ""}`);
+  if (r.streakUp) {
+    toast(`${view.stats.streak}-day streak`, { icon: "streak" });
+    const n = document.querySelector("#streak-count");
+    if (n && !calm()) n.animate([{ transform: "scale(1)" }, { transform: "scale(1.35)" }, { transform: "scale(1)" }], { duration: 520, easing: "ease-out" });
+  }
+  if (r.freezeEarned) toast("You earned a streak freeze", { icon: "freeze" });
+  for (const a of r.achievements) toast(`Achievement: ${a}`, { icon: "star" });
+  if (r.levelUp && old) {
+    toast(`Level ${view.stats.level}: ${r.levelUp}`, { icon: "star" });
+    burst(innerWidth / 2, innerHeight / 2, 120);
+  }
+}
+
+function toast(text: string, o: { bad?: boolean; icon?: string; action?: [string, () => void] } = {}) {
+  const el = h("div", { class: `toast${o.bad ? " bad" : ""}${o.icon ? ` ${o.icon}` : ""}` }, h("span", {}, text));
+  const close = () => el.remove();
+  if (o.action) {
+    const [label, run] = o.action;
+    el.append(h("button", { onclick: () => { close(); run(); } }, label));
+  }
+  toasts.append(el);
+  while (toasts.children.length > 4) toasts.firstChild!.remove();
+  setTimeout(close, o.action || o.bad ? 6500 : 3200);
+}
+
+// ---- quick add input, coloured by the same parser that reads it ----
+
+function smartInput(o: { value?: string; label: string; placeholder?: string; id?: string; submit: (v: string) => void; cancel?: () => void }) {
+  const ink = h("div", { class: "ink", "aria-hidden": "true" });
+  const input = h("input", {
+    id: o.id, type: "text", value: o.value ?? "", placeholder: o.placeholder, "aria-label": o.label,
+    autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", maxlength: 600,
+  });
+  const scroll = () => { ink.scrollLeft = input.scrollLeft; };
+  const paint = async () => {
+    const text = input.value;
+    ink.textContent = text;
+    scroll();
+    if (!text) return;
+    const parts = await highlight(text).catch(() => []);
+    if (input.value !== text || !parts.length) return;
+    ink.replaceChildren(...parts.map((p) => h("span", { class: p.kind }, p.text)));
+    scroll();
+  };
+  input.addEventListener("input", paint);
+  input.addEventListener("scroll", scroll);
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
+    if (e.isComposing) return;
+    if (e.key === "Enter") o.submit(input.value);
+    if (e.key === "Escape") o.cancel ? o.cancel() : input.blur();
+  });
+  void paint();
+  return { root: h("div", { class: "smart" }, ink, input), input, paint };
+}
+
+// ---- main screen ----
+
+const list = h("div", { class: "list", role: "list" });
+const head = h("header");
+const filters = h("div", { class: "filters" });
+const side = h("aside", { class: "side", "aria-label": "Progress" });
+const nav = h("nav", { class: "tabs", "aria-label": "Sections" });
+const quick = smartInput({
+  id: "quick", label: "Add a task", placeholder: "fix login bug #api !high tomorrow",
+  submit: async (text) => {
+    if (!text.trim()) return;
+    tab = "open";
+    filter = null;
+    if (await send({ type: "add", text })) {
+      quick.input.value = "";
+      void quick.paint();
+    }
+  },
+});
+app.append(
+  head,
+  h("main", {}, h("div", { class: "quick" }, h("span", { class: "prompt", "aria-hidden": "true" }, "+"), quick.root), filters, list),
+  side, nav,
+);
+
+const visible = () => (tab === "open" ? view.tasks : view.done).filter((t) => !filter || t.tags.includes(filter));
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+function dueText(due: string) {
+  const days = Math.round((Date.parse(due) - Date.parse(view.today)) / 864e5);
+  if (days < 0) return `${plural(-days, "day")} late`;
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  const d = new Date(`${due}T12:00`);
+  return days < 7 ? d.toLocaleDateString(undefined, { weekday: "long" }) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function row(t: TaskView, i: number) {
+  const el = h("div", {
+    class: `row ${t.priority}${t.boss ? " boss" : ""}${t.done ? " done" : ""}${t.blocked ? " blocked" : ""}${selected === t.id ? " selected" : ""}`,
+    role: "listitem", "data-id": t.id, onclick: () => { selected = t.id; paintSelection(); },
+  }, h("span", { class: "num", "aria-hidden": "true" }, i + 1));
+
+  if (editing === t.id) {
+    const stop = () => { editing = null; render(); };
+    const edit = smartInput({
+      value: t.quick, label: "Edit task", cancel: stop,
+      submit: async (text) => {
+        editing = null;
+        if (!(await send({ type: "edit", id: t.id, text }))) { editing = t.id; render(); }
+      },
+    });
+    el.append(edit.root, h("button", { class: "text", onclick: stop }, "Cancel"));
+    queueMicrotask(() => edit.input.focus());
+    return el;
+  }
+
+  const late = !t.done && t.due !== null && t.due < view.today;
+  el.append(
+    h("button", { class: "check", role: "checkbox", "aria-checked": String(!!t.done), "aria-label": `Done: ${t.title}`, onclick: () => toggle(t) }),
+    h("div", { class: "what", ondblclick: () => !t.done && edit(t) },
+      h("span", { class: "title" }, t.title),
+      h("span", { class: "meta" },
+        t.boss && h("span", { class: "chip bosschip" }, t.done ? "boss beaten" : "today's boss, 2x XP"),
+        t.blocked && h("span", { class: "chip wait" }, "blocked"),
+        ...t.tags.map((tag) => h("button", { class: "tag", onclick: () => setFilter(tag) }, `#${tag}`)),
+        !t.done && t.priority !== "normal" && h("span", { class: "priority" }, `!${t.priority}`),
+        !t.done && t.due && h("span", { class: late ? "date late" : "date" }, dueText(t.due)))),
+    h("div", { class: "actions" },
+      !t.done && h("button", { onclick: () => focusSetup(t) }, "Focus"),
+      h("button", { class: "more", "aria-label": `More actions for ${t.title}`, onclick: () => taskMenu(t) }, "⋯")),
+  );
+  return el;
+}
+
+function paintSelection() {
+  for (const el of list.querySelectorAll<HTMLElement>(".row")) el.classList.toggle("selected", el.dataset.id === String(selected));
+}
+
+function render() {
+  const s = view.stats;
+  app.dataset.pane = pane;
+  setScene(view.settings.scene);
+
+  head.replaceChildren(
+    h("div", { class: `streak${s.activeToday ? " lit" : ""}` },
+      h("strong", { id: "streak-count" }, s.streak),
+      h("span", {}, "day streak", h("small", {}, s.activeToday ? "Safe for today" : s.streak ? "Finish one task to keep it" : "Finish one task to start"))),
+    h("div", { class: "head-actions" },
+      h("button", { class: "ghost", onclick: palette }, "Commands", h("kbd", {}, `${mod}K`)),
+      h("button", { class: "primary", onclick: () => focusSetup(null) }, "Focus")),
+  );
+
+  const tags = [...new Set((tab === "open" ? view.tasks : view.done).flatMap((t) => t.tags))].sort();
+  if (filter && !tags.includes(filter)) filter = null;
+  const tabButton = (id: typeof tab, label: string) =>
+    h("button", { class: "filter", "aria-pressed": String(tab === id), onclick: () => { tab = id; filter = null; selected = null; render(); } }, label);
+  filters.replaceChildren(
+    tabButton("open", `Open ${view.tasks.length}`), tabButton("done", `Done ${view.done.length}`), h("i", {}),
+    ...tags.map((t) => h("button", { class: "filter tag", "aria-pressed": String(filter === t), onclick: () => setFilter(t) }, `#${t}`)),
+  );
+
+  const rows = visible();
+  if (!rows.some((t) => t.id === selected)) selected = null;
+  flip(list, () => list.replaceChildren(...(rows.length ? rows.map(row) : [empty()])));
+
+  const into = s.xp - s.levelStart, need = s.levelNext - s.levelStart;
+  const got = view.achievements.filter((a) => a.unlocked).length;
+  side.replaceChildren(
+    h("section", {},
+      h("div", { class: "line" }, h("h2", {}, s.rank), h("span", {}, `Level ${s.level}`)),
+      h("div", { class: "bar", role: "progressbar", "aria-label": "XP to next level", "aria-valuenow": into, "aria-valuemax": need }, h("i", { style: `transform:scaleX(${into / need})` })),
+      h("p", {}, `${need - into} XP to level ${s.level + 1}`)),
+    h("section", {},
+      h("div", { class: "line" }, h("h2", {}, "Activity"), h("span", {}, `Best streak ${s.best}`)),
+      graph(),
+      h("p", {}, `Today: ${plural(s.doneToday, "task")}, ${s.focusToday} min of focus`)),
+    h("section", {},
+      h("div", { class: "line" }, h("h2", {}, "Streak freezes"),
+        h("span", { class: "freezes", "aria-label": `${s.freezes} of 3` }, ...[0, 1, 2].map((i) => h("i", { class: i < s.freezes ? "on" : "" })))),
+      h("p", {}, s.freezes ? "Each one covers a day you miss." : "Every 7 streak days earns one. It covers a day you miss.")),
+    h("section", {},
+      h("div", { class: "line" }, h("h2", {}, "Standup"), h("button", { class: "text", onclick: copyStandup }, "Copy")),
+      h("pre", {}, view.standup)),
+    h("section", {},
+      h("div", { class: "line" }, h("h2", {}, "Achievements"), h("span", {}, `${got} of ${view.achievements.length}`)),
+      h("ul", { class: "awards" }, ...view.achievements.map((a) => h("li", { class: a.unlocked ? "on" : "" }, h("b", {}, a.name), h("span", {}, a.how))))),
+  );
+  const g = side.querySelector(".graph");
+  if (g) g.scrollLeft = g.scrollWidth;
+
+  const navButton = (id: typeof pane, label: string) =>
+    h("button", { "aria-pressed": String(pane === id), onclick: () => { pane = id; render(); scrollTo(0, 0); } }, label);
+  nav.replaceChildren(navButton("tasks", "Tasks"), h("button", { class: "go", onclick: () => focusSetup(null) }, "Focus"), navButton("progress", "Progress"));
+}
+
+function empty() {
+  if (tab === "done") return h("div", { class: "empty" }, h("b", {}, "Nothing finished yet"), "Tasks you complete will show up here.");
+  if (view.done.length) return h("div", { class: "empty" }, h("b", {}, "All clear"), "Everything is done. Add what's next above.");
+  const tries = ["fix login bug #api !high tomorrow", "review the open pull request #team", "write release notes friday"];
+  return h("div", { class: "empty" }, h("b", {}, "Add your first task"), "Type it above. Use # for a tag, ! for priority, and end with a day. Or try one of these:",
+    ...tries.map((t) => h("button", { class: "try", onclick: () => { quick.input.value = t; void quick.paint(); quick.input.focus(); } }, t)));
+}
+
+function graph() {
+  // Start on a Sunday so every column is one week.
+  const first = new Date(`${view.graph[0]!.day}T12:00`).getDay();
+  const days = view.graph.slice((7 - first) % 7);
+  const total = days.reduce((n, d) => n + d.tasks, 0);
+  return h("div", { class: "graph", role: "img", "aria-label": `${plural(total, "task")} finished in the past year` },
+    ...days.map((d) => h("i", {
+      class: d.frozen ? "frozen" : `h${d.heat}`,
+      title: `${new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${d.frozen ? "saved by a freeze" : `${plural(d.tasks, "task")}${d.minutes ? `, ${d.minutes} min focus` : ""}`}`,
+    })));
+}
+
+function setFilter(t: string) { filter = filter === t ? null : t; render(); }
+function edit(t: TaskView) { editing = t.id; render(); }
+
+async function toggle(t: TaskView) {
+  const box = list.querySelector(`[data-id="${t.id}"] .check`)?.getBoundingClientRect();
+  if (!t.done && box) burst(box.x + box.width / 2, box.y + box.height / 2, t.boss ? 110 : 34);
+  const at = visible().findIndex((x) => x.id === t.id);
+  if (await send({ type: "toggle", id: t.id })) {
+    if (selected === t.id || selected === null) selected = visible()[Math.min(at, visible().length - 1)]?.id ?? null;
+    paintSelection();
+  }
+}
+
+async function remove(t: TaskView) {
+  const { boss: _b, quick: _q, ...task } = t;
+  if (await send({ type: "delete", id: t.id })) toast("Task deleted", { action: ["Undo", () => void send({ type: "restore", task })] });
+}
+
+async function copyStandup() {
+  try {
+    await navigator.clipboard.writeText(view.standup);
+    toast("Standup copied");
+  } catch {
+    toast("Could not copy. Select the text and copy it yourself.", { bad: true });
+  }
+}
+
+// ---- overlays ----
+
+let closeOverlay: (() => void) | null = null;
+/** Opens a dialog. The system back gesture closes it, as does Escape. */
+function open(el: HTMLElement, onclose?: () => void) {
+  closeOverlay?.();
+  const from = document.activeElement as HTMLElement | null;
+  overlay.replaceChildren(el);
+  app.inert = true;
+  history.pushState("overlay", "");
+  closeOverlay = () => {
+    closeOverlay = null;
+    overlay.replaceChildren();
+    app.inert = false;
+    if (history.state === "overlay") history.back();
+    from?.focus?.({ preventScroll: true });
+    onclose?.();
+  };
+}
+addEventListener("popstate", () => { if (history.state !== "overlay") closeOverlay?.(); });
+
+function dialog(label: string, ...children: (Node | false)[]) {
+  return h("div", { class: "shade", onclick: (e: Event) => e.target === e.currentTarget && closeOverlay?.() },
+    h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": label }, ...children));
+}
+
+interface Item { label: string; keys?: string; run: () => void }
+const taskItems = (t: TaskView): Item[] => [
+  { label: t.done ? "Move back to open" : "Mark as done", keys: "x", run: () => void toggle(t) },
+  ...(t.done ? [] : [
+    { label: "Focus on this", keys: "f", run: () => focusSetup(t) },
+    { label: "Edit", keys: "e", run: () => edit(t) },
+    ...(view.bossSlain ? [] : [{ label: t.boss ? "Stop being today's boss" : "Make today's boss (2x XP)", keys: "b", run: () => void send({ type: "boss", id: t.id }) }]),
+    { label: t.blocked ? "Mark as unblocked" : "Mark as blocked", keys: "w", run: () => void send({ type: "block", id: t.id }) },
+  ]),
+  { label: "Delete", keys: "⌫", run: () => void remove(t) },
+];
+
+function menu(title: string, all: Item[], search: boolean) {
+  let at = 0, shown = all;
+  const results = h("div", { class: "results", role: "listbox", id: "results" });
+  const input = h("input", { type: "text", placeholder: "Type a command", "aria-label": "Search commands", "aria-controls": "results", autocomplete: "off", spellcheck: "false" });
+  const paint = () => {
+    results.replaceChildren(...shown.map((it, i) => h("button", { role: "option", "aria-selected": String(i === at), onclick: () => run(it) }, h("span", {}, it.label), !!it.keys && h("kbd", {}, it.keys))));
+    if (!shown.length) results.append(h("p", {}, "No matching command."));
+    results.children[at]?.scrollIntoView({ block: "nearest" });
+  };
+  const run = (it?: Item) => { if (it) { closeOverlay?.(); it.run(); } };
+  input.addEventListener("input", () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = all.filter((it) => words.every((w) => it.label.toLowerCase().includes(w)));
+    at = 0;
+    paint();
+  });
+  const box = dialog(title, search ? input : h("h2", {}, title), results);
+  box.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (step && shown.length) { e.preventDefault(); at = (at + step + shown.length) % shown.length; paint(); if (!search) (results.children[at] as HTMLElement).focus(); }
+    if (e.key === "Enter" && search) { e.preventDefault(); run(shown[at]); }
+  });
+  open(box);
+  paint();
+  (search ? input : (results.firstElementChild as HTMLElement)).focus();
+}
+
+const taskMenu = (t: TaskView) => menu(t.title, taskItems(t), false);
+
+function palette() {
+  const t = [...view.tasks, ...view.done].find((x) => x.id === selected);
+  const set = (patch: Partial<Settings>) => void send({ type: "settings", settings: { ...view.settings, ...patch } });
+  menu("Commands", [
+    { label: "Add a task", keys: "n", run: () => { pane = "tasks"; render(); quick.input.focus(); } },
+    { label: "Start focusing", keys: "f", run: () => focusSetup(t && !t.done ? t : null) },
+    { label: "Copy standup", keys: "s", run: () => void copyStandup() },
+    { label: "Show open tasks", run: () => { tab = "open"; pane = "tasks"; render(); } },
+    { label: "Show done tasks", run: () => { tab = "done"; pane = "tasks"; render(); } },
+    ...(t ? taskItems(t).map((i) => ({ ...i, label: `${i.label}: ${t.title}` })) : []),
+    ...Object.entries(scenes).map(([scene, s]) => ({ label: `Background: ${s.name}`, run: () => set({ scene }) })),
+  ], true);
+}
+
+// ---- focus mode ----
+
+function choices(label: string, options: [string, string][], value: string, pick: (v: string) => void) {
+  const group = h("div", { class: "choices", role: "group", "aria-label": label });
+  const paint = (now: string) => group.replaceChildren(...options.map(([id, name]) =>
+    h("button", { "aria-pressed": String(id === now), onclick: () => { paint(id); pick(id); (group.children[options.findIndex((o) => o[0] === id)] as HTMLElement).focus(); } }, name)));
+  paint(value);
+  return h("div", { class: "field" }, h("span", {}, label), group);
+}
+
+function focusSetup(t: TaskView | null) {
+  if (timer) return showTimer();
+  const s = { ...view.settings };
+  const tasks = h("select", { "aria-label": "Task to focus on" }, h("option", { value: "" }, "No particular task"),
+    ...view.tasks.map((x) => h("option", { value: x.id }, x.title)));
+  tasks.value = t ? String(t.id) : "";
+  const lengths = [...new Set([15, 25, 50, 90, s.focusMinutes])].sort((a, b) => a - b);
+  const go = h("button", { class: "primary big", onclick: async () => {
+    const picked = view.tasks.find((x) => String(x.id) === tasks.value);
+    closeOverlay?.();
+    void askToNotify();
+    await send({ type: "settings", settings: s });
+    begin(T.start("focus", s.focusMinutes, picked?.id ?? null, picked?.title ?? "Focus session", Date.now()));
+  } }, "Start focusing");
+  open(dialog("Focus session",
+    h("h2", {}, "Focus session"),
+    h("label", { class: "field" }, h("span", {}, "Task"), tasks),
+    choices("Minutes", lengths.map((n) => [String(n), String(n)]), String(s.focusMinutes), (v) => { s.focusMinutes = +v; }),
+    choices("Background", Object.entries(scenes).map(([id, x]) => [id, x.name]), s.scene, (v) => { s.scene = v; setScene(v); }),
+    choices("Sound", Object.entries(sounds), s.sound, (v) => { s.sound = v; play(v, s.volume); }),
+    go,
+  ), () => { if (!timer) { setScene(view.settings.scene); play("off", 0); } });
+  go.focus();
+}
+
+function save(t: T.Timer | null) {
+  timer = t;
+  if (t) localStorage.setItem("timer", JSON.stringify(t));
+  else localStorage.removeItem("timer");
+  void scheduleAlert(t);
+}
+
+function begin(t: T.Timer) {
+  save(t);
+  showTimer();
+}
+
+let ticker = 0, idle = 0, wake: WakeLockSentinel | null = null;
+
+function showTimer() {
+  if (!timer) return;
+  const time = h("div", { class: "time", role: "timer" });
+  const bar = h("i");
+  const title = h("p", { class: "ftitle" }, timer.phase === "break" ? "Break. Step away from the screen." : timer.title);
+  const pauseButton = h("button", { class: "primary big", onclick: () => {
+    if (!timer) return;
+    save(timer.paused === null ? T.pause(timer, Date.now()) : T.resume(timer, Date.now()));
+    sync();
+  } });
+  const cycle = (key: "scene" | "sound", all: string[]) => async () => {
+    const value = all[(all.indexOf(view.settings[key]) + 1) % all.length]!;
+    await send({ type: "settings", settings: { ...view.settings, [key]: value } });
+    sync();
+  };
+  const sceneButton = h("button", { class: "ghost", onclick: cycle("scene", Object.keys(scenes)) });
+  const soundButton = h("button", { class: "ghost", onclick: cycle("sound", Object.keys(sounds)) });
+  const volume = h("input", { type: "range", min: 0, max: 1, step: 0.05, value: view.settings.volume, "aria-label": "Volume",
+    oninput: () => setVolume(+volume.value),
+    onchange: () => void send({ type: "settings", settings: { ...view.settings, volume: +volume.value } }) });
+  const screen = h("div", { class: "focus", role: "dialog", "aria-modal": "true", "aria-label": "Focus timer" },
+    h("div", { class: "ftop" }, sceneButton, soundButton, volume, inApp && !isAndroid && h("button", { class: "ghost", onclick: fullscreen }, "Full screen")),
+    h("div", { class: "fmid" }, title, time, h("div", { class: "bar" }, bar)),
+    h("div", { class: "fend" }, pauseButton,
+      h("button", { class: "ghost big", onclick: () => void finish(true) }, timer.phase === "break" ? "Skip break" : "End session"),
+      h("button", { class: "ghost big", onclick: () => closeOverlay?.() }, "Back to tasks")),
+  );
+  const tick = () => {
+    if (!timer) return;
+    const ms = T.left(timer, Date.now());
+    const text = T.clock(ms);
+    if (time.textContent !== text) time.textContent = text;
+    bar.style.transform = `scaleX(${1 - ms / timer.total})`;
+    document.title = `${text} Streakd`;
+    if (ms <= 0) void finish(false);
+  };
+  const sync = () => {
+    if (!timer) return;
+    const paused = timer.paused !== null;
+    screen.classList.toggle("paused", paused);
+    pauseButton.textContent = paused ? "Resume" : "Pause";
+    sceneButton.textContent = scenes[view.settings.scene]?.name ?? "Background";
+    soundButton.textContent = sounds[view.settings.sound] ?? "No sound";
+    volume.hidden = view.settings.sound === "off";
+    play(paused || timer.phase === "break" ? "off" : view.settings.sound, view.settings.volume);
+    tick();
+  };
+  const stir = () => {
+    screen.classList.remove("idle");
+    clearTimeout(idle);
+    idle = window.setTimeout(() => timer?.paused === null && screen.classList.add("idle"), 4000);
+  };
+  for (const e of ["pointermove", "pointerdown", "keydown", "focusin"]) screen.addEventListener(e, stir);
+  open(screen, () => {
+    clearTimeout(idle);
+    document.body.classList.remove("focusing");
+    pace.fps = 20;
+    play("off", 0);
+    void wake?.release().catch(() => {});
+    wake = null;
+    void leaveFullscreen();
+    banner();
+  });
+  document.body.classList.add("focusing");
+  pace.fps = 60;
+  navigator.wakeLock?.request("screen").then((w) => { wake = w; }, () => {});
+  clearInterval(ticker);
+  ticker = window.setInterval(tick, 250);
+  sync();
+  stir();
+  pauseButton.focus();
+  banner();
+}
+
+/** While a session runs behind the list, the Focus button shows the time left. */
+function banner() {
+  const show = timer && !document.body.classList.contains("focusing");
+  for (const b of document.querySelectorAll<HTMLElement>("header .primary, .tabs .go")) {
+    const text = show ? T.clock(T.left(timer!, Date.now())) : "Focus";
+    if (b.textContent !== text) b.textContent = text;
+  }
+  if (!timer) document.title = "Streakd";
+}
+
+let finishing = false;
+async function finish(early: boolean) {
+  if (!timer || finishing) return;
+  finishing = true;
+  const t = timer, minutes = T.worked(t, Date.now());
+  save(null);
+  clearInterval(ticker);
+  closeOverlay?.();
+  if (!early) {
+    chime();
+    if (!isAndroid) void notify(t.phase === "focus" ? "Focus session done" : "Break over", t.phase === "focus" ? t.title : "Ready for another round?");
+  }
+  if (t.phase === "focus") {
+    if (minutes > 0 && (await send({ type: "focus", taskId: t.taskId, minutes }))) burst(innerWidth / 2, innerHeight / 2, 60);
+    if (minutes === 0) toast("Sessions under a minute aren't logged");
+    if (!early) {
+      const n = view.settings.breakMinutes;
+      toast(`${plural(minutes, "minute")} of focus logged`, { action: [`Take a ${n}-minute break`, () => begin(T.start("break", n, null, "Break", Date.now()))] });
+    }
+  }
+  banner();
+  finishing = false;
+}
+
+// ---- system features ----
+
+const plugin = () => import("@tauri-apps/plugin-notification");
+async function askToNotify() {
+  if (!inApp) return;
+  try {
+    const n = await plugin();
+    if (!(await n.isPermissionGranted())) await n.requestPermission();
+  } catch { /* the in-app chime still plays */ }
+}
+async function notify(title: string, body: string) {
+  if (!inApp) return;
+  try {
+    const n = await plugin();
+    if (await n.isPermissionGranted()) n.sendNotification({ title, body });
+  } catch { /* as above */ }
+}
+/** Android pauses hidden apps, so there the alert is booked in advance. */
+async function scheduleAlert(t: T.Timer | null) {
+  if (!inApp || !isAndroid) return;
+  try {
+    const n = await plugin();
+    await n.cancel([1]).catch(() => {});
+    if (t && t.paused === null && (await n.isPermissionGranted()))
+      n.sendNotification({ id: 1, title: t.phase === "focus" ? "Focus session done" : "Break over", body: t.title, schedule: n.Schedule.at(new Date(t.endsAt)) });
+  } catch { /* as above */ }
+}
+async function fullscreen() {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const w = getCurrentWindow();
+  await w.setFullscreen(!(await w.isFullscreen()));
+}
+async function leaveFullscreen() {
+  if (!inApp || isAndroid) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const w = getCurrentWindow();
+  if (await w.isFullscreen()) await w.setFullscreen(false);
+}
+
+// ---- keyboard ----
+
+addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if ((e.metaKey || e.ctrlKey) && key === "k") { e.preventDefault(); if (!timer || !closeOverlay) palette(); return; }
+  if (e.key === "Escape" && closeOverlay) { e.preventDefault(); closeOverlay(); return; }
+  if (closeOverlay || e.metaKey || e.ctrlKey || e.altKey || !view) return;
+  const el = e.target as HTMLElement;
+  if (el.closest("input, select, textarea") || ((e.key === " " || e.key === "Enter") && el.closest("button"))) return;
+  const rows = visible(), at = rows.findIndex((t) => t.id === selected), t = rows[at];
+  const move = (i: number) => {
+    selected = rows[Math.max(0, Math.min(rows.length - 1, i))]?.id ?? null;
+    paintSelection();
+    list.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+  };
+  const keys: Record<string, (() => void) | undefined | null> = {
+    n: () => quick.input.focus(), "/": () => quick.input.focus(), s: () => void copyStandup(),
+    j: () => move(at + 1), arrowdown: () => move(at + 1),
+    k: () => move(at < 0 ? 0 : at - 1), arrowup: () => move(at < 0 ? 0 : at - 1),
+    f: () => focusSetup(t && !t.done ? t : null),
+    x: t && (() => void toggle(t)), " ": t && (() => void toggle(t)),
+    e: t && !t.done ? () => edit(t) : null, enter: t && !t.done ? () => edit(t) : null,
+    b: t && !t.done ? () => void send({ type: "boss", id: t.id }) : null,
+    w: t && !t.done ? () => void send({ type: "block", id: t.id }) : null,
+    backspace: t && (() => void remove(t)), delete: t && (() => void remove(t)),
+  };
+  const run = keys[key];
+  if (run) { e.preventDefault(); run(); }
+});
+
+// ---- start ----
+
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+setInterval(() => {
+  if (!view) return;
+  if (timer && !document.body.classList.contains("focusing")) {
+    if (T.left(timer, Date.now()) <= 0) void finish(false);
+    else banner();
+  }
+  // A new day changes due dates, the boss and the streak.
+  if (view.today !== localDay() && editing === null && !closeOverlay && !document.hidden) void send({ type: "load" });
+}, 1000);
+
+if (inApp) void import("@tauri-apps/api/event").then(({ listen }) => listen("quick-add", () => {
+  if (document.body.classList.contains("focusing")) return;
+  closeOverlay?.();
+  pane = "tasks";
+  render();
+  quick.input.focus();
+}));
+
+void send({ type: "load" }).then((ok) => {
+  if (!ok) return;
+  if (timer) showTimer();
+  else if (!isAndroid) quick.input.focus();
+});

@@ -1,0 +1,10 @@
+node_modules/
+target/
+dist/
+/src-tauri/gen/
+/widget/build/
+/out/
+.dev-data/
+.DS_Store
+*.keystore
+.vercel/

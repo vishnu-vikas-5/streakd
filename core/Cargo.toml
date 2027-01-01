@@ -1,0 +1,13 @@
+[package]
+name = "streakd-core"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
