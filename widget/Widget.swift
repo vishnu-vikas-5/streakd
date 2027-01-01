@@ -26,7 +26,7 @@ struct Snapshot: Decodable {
     }
 
     static let sample = Snapshot(
-        day: "2027-01-01", streak: 12, freezes: 1, lastCovered: nil, level: 4, rank: "Mid-level Dev",
+        day: parser.string(from: .now), streak: 12, freezes: 1, lastCovered: parser.string(from: .now), level: 4, rank: "Mid-level Dev",
         doneToday: 2, open: 3,
         heat: (0..<140).map { Day(day: "\($0)", heat: [0, 1, 2, 1, 3, 4, 2][$0 % 7], frozen: false) },
         tasks: [
@@ -54,7 +54,8 @@ struct Entry: TimelineEntry {
     let data: Snapshot?
 
     var daysOld: Int { data.map { daysBetween($0.day, date) } ?? 0 }
-    var doneToday: Int { daysOld > 0 ? 0 : data?.doneToday ?? 0 }
+    /// A finished task or a focus session both make today count.
+    var activeToday: Bool { daysOld == 0 && data != nil && data?.lastCovered == data?.day }
     /// The app may not have been opened for days, so work out misses here.
     var streak: Int {
         guard let d = data, let last = d.lastCovered else { return data?.streak ?? 0 }
@@ -125,7 +126,7 @@ struct StreakCount: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("\(entry.streak)")
                 .font(.system(size: 42, weight: .bold, design: .monospaced))
-                .foregroundStyle(entry.doneToday > 0 ? Color.amber : .paper)
+                .foregroundStyle(entry.activeToday ? Color.amber : .paper)
                 .minimumScaleFactor(0.5).lineLimit(1)
             Text("day streak").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.muted)
         }

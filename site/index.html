@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streakd: to-dos and focus for developers</title>
+<meta name="description" content="A to-do and focus app for developers. Free for Mac, Windows and Android.">
+<meta property="og:title" content="Streakd">
+<meta property="og:description" content="A to-do and focus app for developers. Free for Mac, Windows and Android.">
+<meta name="theme-color" content="#0d1017">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="logo" href="#top"><img src="icon.svg" alt="" width="34" height="34">Streakd</a>
+  <a href="https://github.com/vishnu-vikas-5/streakd">Source on GitHub</a>
+</header>
+<main id="top">
+  <section class="hero">
+    <div>
+      <h1>Finish one thing. Keep the streak.</h1>
+      <p>Streakd is a to-do and focus app for developers. Type a task like a commit message, start the timer, and watch your graph fill in.</p>
+      <div class="get" id="download">
+        <a class="dl" data-os="mac" href="https://github.com/vishnu-vikas-5/streakd/releases/latest/download/Streakd-mac.dmg"><b>Download for Mac</b><span>macOS 14 or newer</span></a>
+        <a class="dl" data-os="windows" href="https://github.com/vishnu-vikas-5/streakd/releases/latest/download/Streakd-windows-setup.exe"><b>Download for Windows</b><span>Windows 10 or 11</span></a>
+        <a class="dl" data-os="android" href="https://github.com/vishnu-vikas-5/streakd/releases/latest/download/Streakd-android.apk"><b>Download for Android</b><span>Android 8 or newer, APK</span></a>
+      </div>
+      <p class="note">Free and open source. Your computer will warn you the first time. <a href="#install">How to install</a></p>
+    </div>
+    <p class="demo" aria-label="Example task: fix login bug, tagged api, high priority, due tomorrow"><i>+</i> <span id="typed">fix login bug <em class="tag">#api</em> <em class="pri">!high</em> <em class="date">tomorrow</em></span></p>
+    <img class="shot" src="img/app.webp" width="2240" height="1400" alt="Streakd's task list with a 32-day streak, a boss task, an activity graph and a standup summary">
+  </section>
+
+  <section class="scenes">
+    <h2>Focus somewhere better than a blank wall</h2>
+    <p>Pick a task and a length. The list disappears, and you get a timer, a view, and rain or brown noise if you want it.</p>
+    <div class="pick" role="group" aria-label="Background">
+      <button aria-pressed="true" data-scene="synth">Synthwave</button><button aria-pressed="false" data-scene="aurora">Aurora</button><button aria-pressed="false" data-scene="rain">Code rain</button><button aria-pressed="false" data-scene="stars">Starfield</button>
+    </div>
+    <img class="shot" id="scene" src="img/synth.webp" width="2240" height="1400" loading="lazy" alt="The focus timer over the Synthwave background">
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>Reasons to open it tomorrow</h2>
+      <dl>
+        <dt>Streaks that forgive</dt><dd>One task or ten focused minutes keeps the day. Every seventh day earns a freeze that covers a day you miss.</dd>
+        <dt>A boss every day</dt><dd>Mark the task you're avoiding. Beat it today for double XP.</dd>
+        <dt>Levels and achievements</dt><dd>Start as an Intern. "Shipped on Friday" is in there, if you're brave.</dd>
+        <dt>Standup, written for you</dt><dd>Yesterday, today and blockers, ready to paste.</dd>
+        <dt>Hands on the keyboard</dt><dd>Open it from any app with one shortcut. Everything else is in the command menu.</dd>
+      </dl>
+    </div>
+    <img class="phone" src="img/phone.webp" width="780" height="1600" loading="lazy" alt="Streakd on a phone">
+  </section>
+
+  <section class="widget">
+    <h2>On your Mac desktop, too</h2>
+    <p>The widget shows your streak, your graph and what's next, in three sizes.</p>
+    <img src="img/widget.png" width="1578" height="492" loading="lazy" alt="Small and medium Streakd widgets">
+  </section>
+
+  <section id="install">
+    <h2>How to install</h2>
+    <p>Streakd isn't signed with a paid developer certificate, so each system asks you to confirm the first time.</p>
+    <div class="steps">
+      <div data-os="mac"><h3>Mac</h3><ol><li>Open the download and drag Streakd to Applications.</li><li>Open Streakd. macOS will block it. Close the message.</li><li>Go to System Settings, then Privacy &amp; Security, and choose Open Anyway.</li><li>For the widget, right-click the desktop, choose Edit Widgets and search for Streakd.</li></ol></div>
+      <div data-os="windows"><h3>Windows</h3><ol><li>Run the download.</li><li>If "Windows protected your PC" appears, choose More info, then Run anyway.</li><li>Follow the installer.</li></ol></div>
+      <div data-os="android"><h3>Android</h3><ol><li>Open the downloaded file.</li><li>If asked, allow your browser to install apps.</li><li>Choose Install.</li></ol></div>
+    </div>
+  </section>
+</main>
+<footer><p>Your tasks stay on your device. No account, no tracking. They don't sync between devices yet.</p><a href="https://github.com/vishnu-vikas-5/streakd/releases/latest">All downloads and checksums</a></footer>
+<script src="site.js"></script>
+</body>
+</html>

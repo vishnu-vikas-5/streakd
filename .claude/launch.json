@@ -1,3 +1,4 @@
 { "version": "0.0.1", "configurations": [
-  { "name": "streakd-ui", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 1420 }
+  { "name": "streakd-ui", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 1420 },
+  { "name": "streakd-site", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "1430", "--bind", "127.0.0.1", "--directory", "site"], "port": 1430 }
 ] }
