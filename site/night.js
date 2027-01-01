@@ -1,16 +1,16 @@
 // Generated from src/night.ts by `npm run site`.
-/** The night shift: a small pixel developer with headphones, a laptop and a cat.
+/** The late shift: a small pixel developer with headphones, a laptop and a cat.
  *  Every pixel is drawn here on a 240 by 135 grid, then enlarged without smoothing. */
 const W = 240, H = 135, DESK = 118;
                                     
 
 const C = {
-  night: "#22372d", dusk: "#294235", haze: "#324f3f", far: "#1d3127", near: "#172720", mist: "#3a5948",
-  sun: "#e9b44c", sunLow: "#dba03a", cloud: "#f4d388", star: "#b9c29a", cream: "#f6edd8", amber: "#f0c35a", red: "#c8503a", redDark: "#963724",
-  line: "#141a16", hood: "#1e1e1f", hoodMid: "#2e2e2f", hoodLight: "#4b4a48", inside: "#121313",
+  night: "#f3e7cf", dusk: "#f1dcb8", haze: "#eecf9f", far: "#dcb98c", near: "#b88a63", mist: "#fbf4e4",
+  sun: "#c94f37", sunLow: "#b8412c", cloud: "#e98a66", star: "#dcc197", cream: "#fff6e6", amber: "#e2a22f", red: "#e2a22f", redDark: "#b57a1a",
+  line: "#1f1714", hood: "#211e1f", hoodMid: "#322e2f", hoodLight: "#524c4b", inside: "#141112",
   skin: "#eeb68a", skinLow: "#d3926a", blush: "#e28a6c", hair: "#2b1d17", hairLight: "#4d362a", beard: "#85583f",
-  lid: "#e4dac0", lidLow: "#cdc1a1", lidEdge: "#8f8467", glow: "#bfe3d2", desk: "#8a5a38", deskTop: "#ab7442", deskLow: "#5d3a25", deskLine: "#734829",
-  cat: "#e9a55b", catLow: "#cb7f3c", catDark: "#3a2117", leaf: "#86b56e", leafDark: "#4f7f4a", blue: "#4f8591", blueDark: "#3a6672",
+  lid: "#efe6d2", lidLow: "#d8cbae", lidEdge: "#8f8467", glow: "#fff6e6", desk: "#7d4d33", deskTop: "#9c6541", deskLow: "#553322", deskLine: "#68402a",
+  cat: "#f0e2c8", catLow: "#d9a05f", catDark: "#2b1d17", leaf: "#7fa65e", leafDark: "#4c7442", blue: "#3f7f90", blueDark: "#2c6070",
 };
 const SPRITES = [
   ["..#.#..", ".#...#.", "#.....#", ".#...#.", "..#.#.."],
@@ -206,7 +206,7 @@ export function night() {
     px(flash ? C.cream : C.glow, 98, DESK - 25, 44, 1);
     px(C.lidEdge, 94, DESK - 1, 52, 2);
     px(C.line, 94, DESK + 1, 52, 1);
-    for (const [x, y, c] of [[0, 2, "#b9c29a"], [1, 2, "#8aa674"], [2, 2, "#4f7f4a"], [1, 1, "#6d9560"], [2, 1, "#4f7f4a"], [2, 0, "#2f5a3a"]]         )
+    for (const [x, y, c] of [[0, 2, "#edc08f"], [1, 2, "#e09a6a"], [2, 2, "#c94f37"], [1, 1, "#d6744f"], [2, 1, "#c94f37"], [2, 0, "#a63a26"]]         )
       px(c, 114 + x * 4, DESK - 19 + y * 4, 3, 3);
   }
 
@@ -275,7 +275,7 @@ export function night() {
     art.drawImage(backdrop, 0, 0);
     for (const s of stars) {
       const k = Math.sin(t * 1.3 + s.p);
-      if (k > -0.7) px(s.big && k > 0.2 ? C.cream : C.star, s.x, s.y, s.big ? 2 : 1, s.big ? 2 : 1);
+      if (k > -0.7) px(s.big && k > 0.2 ? C.amber : C.star, s.x, s.y, s.big ? 2 : 1, s.big ? 2 : 1);
     }
     if (!stage.empty) shifted((1 - enter(age, 0, 1.5)) * 70, () => {
       blob(C.sun, 120, 82, 43, 43);
@@ -308,7 +308,7 @@ export function night() {
     if (typing && age > 2.4 && t > nextPop) {
       nextPop = t + 0.7 + Math.random() * 0.9;
       const kind = Math.floor(Math.random() * SPRITES.length);
-      pops.push({ x: Math.random() < 0.5 ? 78 + Math.random() * 8 : 150 + Math.random() * 8, y: 88, age: 0, kind, color: [C.cream, C.amber, C.cream, C.glow][Math.floor(Math.random() * 4)] , drift: Math.random() * 6 });
+      pops.push({ x: Math.random() < 0.5 ? 78 + Math.random() * 8 : 150 + Math.random() * 8, y: 88, age: 0, kind, color: [C.cream, C.amber, C.blue, C.cream][Math.floor(Math.random() * 4)] , drift: Math.random() * 6 });
     }
     for (const p of pops) {
       p.age += dt;

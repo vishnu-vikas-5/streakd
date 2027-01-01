@@ -18,11 +18,11 @@ if (os) {
 
 // These are the app's own backgrounds, running live. They rest while off screen.
 const makers = { night, synth, aurora, rain, stars };
-const made = {};
+const made = {}, root = document.documentElement;
 const canvas = document.querySelector("#view"), ctx = canvas.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 stage.still = calm;
-let draw = (made.night = makers.night()), seen = false, last = 0;
+let draw = (made.night = makers.night()), seen = false, last = 0, loading = true;
 
 function paint(now) {
   const w = canvas.clientWidth, h = canvas.clientHeight, scale = Math.min(devicePixelRatio, 1.5);
@@ -37,17 +37,18 @@ function loop(now) {
   paint(now);
   requestAnimationFrame(loop);
 }
-new IntersectionObserver(([e]) => {
-  const start = e.isIntersecting && !seen;
-  seen = e.isIntersecting && !calm;
+const watchHero = new IntersectionObserver(([e]) => {
+  const start = e.isIntersecting && !seen && !loading;
+  seen = e.isIntersecting && !calm && !loading;
   if (start) requestAnimationFrame(calm ? paint : loop);
-}).observe(canvas);
-addEventListener("resize", () => paint(performance.now()));
+});
+addEventListener("resize", () => { if (!loading) paint(performance.now()); });
 
 const buttons = [...document.querySelectorAll("[data-scene]")];
 for (const b of buttons) b.addEventListener("click", () => {
   for (const x of buttons) x.setAttribute("aria-pressed", String(x === b));
   draw = made[b.dataset.scene] ??= makers[b.dataset.scene]();
+  root.classList.toggle("dark-scene", b.dataset.scene !== "night");
   canvas.setAttribute("aria-label", `Animated background: ${b.textContent}`);
   paint(performance.now());
 });
@@ -75,3 +76,40 @@ if (!calm) {
     });
   }
 }
+
+// Loading screen: the developer sets up his desk while fonts and pictures arrive.
+// Shown in full once per visit, and only briefly after that.
+async function load() {
+  const box = document.querySelector("#loader"), view = box.querySelector("canvas").getContext("2d");
+  const blocks = [...Array(12)].map(() => box.querySelector(".blocks").appendChild(document.createElement("i")));
+  const words = ["Opening the laptop", "Waking the cat", "Making coffee", "Watering the plant"];
+  const repeat = (() => { try { const r = sessionStorage.seen; sessionStorage.seen = 1; return r; } catch { return false; } })();
+  const least = calm ? 0 : repeat ? 700 : 2900, begun = performance.now();
+  let ready = false;
+  const shot = document.querySelector(".window");
+  Promise.race([
+    Promise.all([document.fonts.ready, shot.decode().catch(() => {})]),
+    new Promise((r) => setTimeout(r, 5000)),
+  ]).then(() => { ready = true; });
+  const scene = night();
+  let before = begun;
+  await new Promise((done) => requestAnimationFrame(function tick(now) {
+    // Four screen pixels per drawn pixel, framed on the desk.
+    view.setTransform(1, 0, 0, 1, -215, -165);
+    scene(view, 960, 540, now / 1000, Math.min(now - before, 100) / 1000);
+    before = now;
+    const part = Math.min(1, (now - begun) / Math.max(1, least));
+    const count = ready ? Math.floor(part * 12) : Math.min(10, Math.floor(part * 12));
+    blocks.forEach((b, i) => b.classList.toggle("on", i < count));
+    const word = words[Math.min(words.length - 1, Math.floor(part * words.length))];
+    const label = box.querySelector("p");
+    if (label.textContent !== word) label.textContent = word;
+    if (ready && part === 1) setTimeout(done, calm ? 0 : 220);
+    else requestAnimationFrame(tick);
+  }));
+  loading = false;
+  root.classList.replace("loading", "opening");
+  watchHero.observe(canvas);
+  setTimeout(() => root.classList.remove("opening"), 600);
+}
+load();

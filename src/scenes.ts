@@ -3,7 +3,7 @@ import { calm } from "./dom";
 import { night } from "./night";
 
 export const scenes: Record<string, { name: string; make: () => Draw }> = {
-  night: { name: "Night shift", make: night },
+  night: { name: "Late shift", make: night },
   rain: { name: "Code rain", make: rain },
   stars: { name: "Starfield", make: stars },
   aurora: { name: "Aurora", make: aurora },

@@ -95,10 +95,10 @@ jobs:
       - run: npm ci
       - run: npx tauri android init --ci
       - run: npx tauri icon src-tauri/icon.svg
-      - name: Use light status bar icons on the dark app
+      - name: Use dark status bar icons on the light app
         run: |
           f=$(find src-tauri/gen/android -name MainActivity.kt)
-          dark='androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)'
+          dark='androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)'
           sed -i "s/enableEdgeToEdge()/enableEdgeToEdge($dark, $dark)/" "$f"
           grep -q SystemBarStyle "$f"
       - run: npx tauri android build --apk --target aarch64 armv7 x86_64

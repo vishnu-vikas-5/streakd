@@ -202,6 +202,7 @@ function paintSelection() {
 function render() {
   const s = view.stats;
   app.dataset.pane = pane;
+  app.dataset.scene = view.settings.scene;
   setScene(view.settings.scene);
 
   head.replaceChildren(

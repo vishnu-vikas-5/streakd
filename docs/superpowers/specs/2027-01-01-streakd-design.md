@@ -15,4 +15,4 @@
 
 **Own calls:** JSON file with atomic writes, no database. A day counts toward the streak with one finished task or 10 focus minutes. The widget reads a snapshot file through a read-only sandbox exception, so no paid App Group is needed.
 
-**Added during the build, at the user's request:** the "Night shift" scene, an original pixel character drawn in code (`src/night.ts`), and a hand-made look (paper slips on a green wall, mustard accent) across the app, widget, icon and page.
+**Added during the build, at the user's request:** the "Night shift" scene, an original pixel character drawn in code (`src/night.ts`), and a hand-made look (paper slips, cream background, brick red and mustard) and a loading screen on the site across the app, widget, icon and page.

@@ -83,21 +83,21 @@ struct Provider: TimelineProvider {
 }
 
 private extension Color {
-    static let ink = Color(red: 0.133, green: 0.216, blue: 0.176)
-    static let paper = Color(red: 0.965, green: 0.929, blue: 0.847)
-    static let muted = Color(red: 0.722, green: 0.780, blue: 0.706)
-    static let mustard = Color(red: 0.941, green: 0.741, blue: 0.310)
-    static let highlight = Color(red: 1.0, green: 0.608, blue: 0.502)
+    static let card = Color(red: 0.984, green: 0.957, blue: 0.894)
+    static let paper = Color(red: 0.169, green: 0.129, blue: 0.110)
+    static let muted = Color(red: 0.420, green: 0.345, blue: 0.282)
+    static let brick = Color(red: 0.761, green: 0.271, blue: 0.184)
+    static let highlight = Color(red: 0.886, green: 0.635, blue: 0.184)
 }
 
 private func cellColor(_ heat: Int) -> Color {
     switch heat {
-    case -1: return Color(red: 0.561, green: 0.757, blue: 0.800)
-    case 1: return .mustard.opacity(0.3)
-    case 2: return .mustard.opacity(0.5)
-    case 3: return .mustard.opacity(0.75)
-    case 4: return .mustard
-    default: return .white.opacity(0.07)
+    case -1: return Color(red: 0.247, green: 0.498, blue: 0.565)
+    case 1: return .brick.opacity(0.3)
+    case 2: return .brick.opacity(0.5)
+    case 3: return .brick.opacity(0.75)
+    case 4: return .brick
+    default: return Color(red: 0.925, green: 0.863, blue: 0.737)
     }
 }
 
@@ -126,7 +126,7 @@ struct StreakCount: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("\(entry.streak)")
                 .font(.system(size: 44, weight: .bold))
-                .foregroundStyle(entry.activeToday ? Color.mustard : .paper)
+                .foregroundStyle(entry.activeToday ? Color.brick : .paper)
                 .minimumScaleFactor(0.5).lineLimit(1)
             Text("day streak").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.muted)
         }
@@ -146,7 +146,7 @@ struct TaskList: View {
             ForEach(Array(tasks.prefix(limit).enumerated()), id: \.offset) { _, t in
                 HStack(spacing: 7) {
                     RoundedRectangle(cornerRadius: 3)
-                        .strokeBorder(t.boss ? Color.mustard : t.priority == "high" ? .highlight : .muted, lineWidth: 1.5)
+                        .strokeBorder(t.boss ? Color.brick : t.priority == "high" ? .highlight : .muted, lineWidth: 1.5)
                         .frame(width: 11, height: 11)
                     Text(t.title).font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color.paper).lineLimit(1)
@@ -197,7 +197,7 @@ struct WidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .containerBackground(Color.ink, for: .widget)
+        .containerBackground(Color.card, for: .widget)
     }
 }
 

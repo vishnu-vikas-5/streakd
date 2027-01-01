@@ -1,6 +1,6 @@
 [package]
 name = "streakd"
-version = "1.0.0"
+version = "1.0.1"
 description = "A to-do and focus app for developers"
 edition = "2021"
 license = "MIT"
