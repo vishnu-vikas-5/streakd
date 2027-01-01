@@ -37,9 +37,13 @@
     <h2>Focus somewhere better than a blank wall</h2>
     <p>Pick a task and a length. The list disappears, and you get a timer, a view, and rain or brown noise if you want it.</p>
     <div class="pick" role="group" aria-label="Background">
-      <button aria-pressed="true" data-scene="synth">Synthwave</button><button aria-pressed="false" data-scene="aurora">Aurora</button><button aria-pressed="false" data-scene="rain">Code rain</button><button aria-pressed="false" data-scene="stars">Starfield</button>
+      <button aria-pressed="true" data-scene="night">Night shift</button><button aria-pressed="false" data-scene="synth">Synthwave</button><button aria-pressed="false" data-scene="aurora">Aurora</button><button aria-pressed="false" data-scene="rain">Code rain</button><button aria-pressed="false" data-scene="stars">Starfield</button>
     </div>
-    <img class="shot" id="scene" src="img/synth.webp" width="2240" height="1400" loading="lazy" alt="The focus timer over the Synthwave background">
+    <div class="stage shot">
+      <canvas id="night" role="img" aria-label="Animation: a developer in a hoodie works on a laptop by a rainy window at night, with a cat and a steaming mug"></canvas>
+      <span id="clock" aria-hidden="true">25:00</span>
+      <img id="scene" src="img/synth.webp" width="2240" height="1400" alt="" hidden>
+    </div>
   </section>
 
   <section class="split">
@@ -73,6 +77,6 @@
   </section>
 </main>
 <footer><p>Your tasks stay on your device. No account, no tracking. They don't sync between devices yet.</p><a href="https://github.com/vishnu-vikas-5/streakd/releases/latest">All downloads and checksums</a></footer>
-<script src="site.js"></script>
+<script type="module" src="site.js"></script>
 </body>
 </html>

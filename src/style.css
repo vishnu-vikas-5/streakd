@@ -137,6 +137,10 @@ select { width: 100%; padding: 10px 12px; background: var(--raised); border: 1px
 .fmid { align-self: center; justify-self: center; width: min(620px, 100%); }
 .ftitle { font: 500 18px/1.4 var(--mono); color: var(--text); overflow-wrap: anywhere; max-height: 30vh; overflow: auto; }
 .time { font: 700 clamp(84px, 21vw, 196px)/1.1 var(--mono); letter-spacing: -.06em; font-variant-numeric: tabular-nums; color: #fff3df; text-shadow: 0 0 60px rgba(255, 180, 84, .35); transition: opacity .3s; }
+/* The night scene has someone in it, so the timer moves up out of their way. */
+.focus[data-scene=night] { background: linear-gradient(rgba(8, 10, 16, .5), transparent 55%); }
+.focus[data-scene=night] .fmid { align-self: start; padding-top: 2.5vh; }
+.focus[data-scene=night] .time { font-size: clamp(64px, min(19vw, 20vh), 168px); }
 .paused .time { opacity: .5; }
 .fmid .bar { max-width: 420px; margin: 12px auto 0; background: rgba(255, 255, 255, .16); }
 .fmid .bar i { transition: transform .3s linear; }

@@ -63,7 +63,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { focus_minutes: 25, break_minutes: 5, scene: "rain".into(), sound: "off".into(), volume: 0.5 }
+        Self { focus_minutes: 25, break_minutes: 5, scene: "night".into(), sound: "off".into(), volume: 0.5 }
     }
 }
 

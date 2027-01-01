@@ -28,6 +28,10 @@ p { color: var(--muted); max-width: 60ch; text-wrap: pretty; }
 .demo .typing::after { content: ""; display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.15em; background: var(--amber); }
 .tag { color: #7fd1b9; } .pri { color: #f58282; } .date { color: #c4a5f5; }
 .shot { border-radius: 14px; border: 1px solid var(--line); width: 100%; }
+.stage { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: #0b1020; }
+.stage canvas, .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stage [hidden] { display: none; }
+#clock { position: absolute; inset: 9% 0 auto; text-align: center; font: 700 clamp(44px, 11vw, 128px)/1 Mono, monospace; letter-spacing: -.06em; color: #fff3df; }
 .pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 16px; }
 .pick button { font: 600 15px Sans, sans-serif; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; cursor: pointer; }
 .pick button:hover { border-color: #55617c; } .pick [aria-pressed=true] { border-color: var(--amber); color: var(--amber); background: #2e2618; }
@@ -38,5 +42,5 @@ dl { margin-top: 26px; } dt { font-weight: 600; font-size: 18px; } dd { margin: 
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 32px; margin-top: 30px; }
 .steps ol { padding-left: 20px; color: var(--muted); } .steps li { margin-bottom: 8px; } .steps li::marker { color: var(--amber); font: 600 15px Mono, monospace; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; padding: 28px 0 44px; border-top: 1px solid var(--line); font-size: 15px; }
-@media (max-width: 800px) { section { padding: 52px 0; } .hero { padding-top: 24px; } .split { grid-template-columns: 1fr; gap: 32px; } .phone { width: 270px; margin: auto; } .demo { margin-top: 40px; } .dl { flex: 1 1 100%; } }
+@media (max-width: 800px) { .stage { aspect-ratio: 4 / 5; } .stage img { object-fit: contain; } section { padding: 52px 0; } .hero { padding-top: 24px; } .split { grid-template-columns: 1fr; gap: 32px; } .phone { width: 270px; margin: auto; } .demo { margin-top: 40px; } .dl { flex: 1 1 100%; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

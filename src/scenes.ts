@@ -1,4 +1,5 @@
 import { calm } from "./dom";
+import { night } from "./night";
 
 type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number, t: number, dt: number) => void;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -172,6 +173,7 @@ function synth(): Draw {
 }
 
 export const scenes: Record<string, { name: string; make: () => Draw }> = {
+  night: { name: "Night shift", make: night },
   rain: { name: "Code rain", make: rain },
   stars: { name: "Starfield", make: stars },
   aurora: { name: "Aurora", make: aurora },

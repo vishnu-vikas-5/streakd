@@ -453,6 +453,7 @@ function showTimer() {
     const paused = timer.paused !== null;
     screen.classList.toggle("paused", paused);
     pauseButton.textContent = paused ? "Resume" : "Pause";
+    screen.dataset.scene = view.settings.scene;
     sceneButton.textContent = scenes[view.settings.scene]?.name ?? "Background";
     soundButton.textContent = sounds[view.settings.sound] ?? "No sound";
     volume.hidden = view.settings.sound === "off";
