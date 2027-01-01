@@ -83,20 +83,20 @@ struct Provider: TimelineProvider {
 }
 
 private extension Color {
-    static let ink = Color(red: 0.051, green: 0.063, blue: 0.090)
-    static let paper = Color(red: 0.878, green: 0.859, blue: 0.820)
-    static let muted = Color(red: 0.557, green: 0.584, blue: 0.659)
-    static let amber = Color(red: 1.0, green: 0.706, blue: 0.329)
-    static let coral = Color(red: 0.961, green: 0.510, blue: 0.510)
+    static let ink = Color(red: 0.082, green: 0.075, blue: 0.165)
+    static let paper = Color(red: 1.0, green: 0.941, blue: 0.863)
+    static let muted = Color(red: 0.690, green: 0.663, blue: 0.792)
+    static let coral = Color(red: 1.0, green: 0.549, blue: 0.510)
+    static let highlight = Color(red: 1.0, green: 0.780, blue: 0.420)
 }
 
 private func cellColor(_ heat: Int) -> Color {
     switch heat {
     case -1: return Color(red: 0.35, green: 0.53, blue: 0.68)
-    case 1: return .amber.opacity(0.3)
-    case 2: return .amber.opacity(0.5)
-    case 3: return .amber.opacity(0.75)
-    case 4: return .amber
+    case 1: return .coral.opacity(0.3)
+    case 2: return .coral.opacity(0.5)
+    case 3: return .coral.opacity(0.75)
+    case 4: return .coral
     default: return .white.opacity(0.07)
     }
 }
@@ -126,7 +126,7 @@ struct StreakCount: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("\(entry.streak)")
                 .font(.system(size: 42, weight: .bold, design: .monospaced))
-                .foregroundStyle(entry.activeToday ? Color.amber : .paper)
+                .foregroundStyle(entry.activeToday ? Color.coral : .paper)
                 .minimumScaleFactor(0.5).lineLimit(1)
             Text("day streak").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.muted)
         }
@@ -146,7 +146,7 @@ struct TaskList: View {
             ForEach(Array(tasks.prefix(limit).enumerated()), id: \.offset) { _, t in
                 HStack(spacing: 7) {
                     RoundedRectangle(cornerRadius: 3)
-                        .strokeBorder(t.boss ? Color.amber : t.priority == "high" ? .coral : .muted, lineWidth: 1.5)
+                        .strokeBorder(t.boss ? Color.coral : t.priority == "high" ? .highlight : .muted, lineWidth: 1.5)
                         .frame(width: 11, height: 11)
                     Text(t.title).font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Color.paper).lineLimit(1)

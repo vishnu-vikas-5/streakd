@@ -1,56 +1,52 @@
+import { aurora, rain, stars, synth } from "./backdrops.js";
 import { night } from "./night.js";
 
-// Put the visitor's own system first.
+// Offer the visitor's own system first.
 const ua = navigator.userAgent;
+const names = { mac: "Mac", windows: "Windows", android: "Android" };
 const os = /Android/.test(ua) ? "android" : /Windows/.test(ua) ? "windows" : /Mac/.test(ua) && navigator.maxTouchPoints < 2 ? "mac" : null;
-if (os) document.querySelector(`.dl[data-os=${os}]`).classList.add("mine");
+if (os) {
+  const mine = document.querySelector(`.steps [data-os=${os}]`), cta = document.querySelector("#cta");
+  mine.classList.add("mine");
+  cta.href = mine.querySelector(".cta").href;
+  cta.textContent = `Download for ${names[os]}`;
+  const link = document.createElement("a");
+  link.href = "#install";
+  link.textContent = `Also for ${Object.keys(names).filter((n) => n !== os).map((n) => names[n]).join(" and ")}`;
+  document.querySelector("#also").replaceChildren("Free. ", link, ".");
+}
 
+// These are the app's own backgrounds, running live. They rest while off screen.
+const makers = { night, synth, aurora, rain, stars };
+const made = {};
+const canvas = document.querySelector("#view"), ctx = canvas.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const scene = document.querySelector("#scene"), canvas = document.querySelector("#night"), clock = document.querySelector("#clock");
-const buttons = [...document.querySelectorAll("[data-scene]")];
-for (const b of buttons) b.addEventListener("click", () => {
-  for (const x of buttons) x.setAttribute("aria-pressed", String(x === b));
-  const live = b.dataset.scene === "night";
-  canvas.hidden = clock.hidden = !live;
-  scene.hidden = live;
-  if (live) return;
-  scene.src = `img/${b.dataset.scene}.webp`;
-  scene.alt = `The focus timer over the ${b.textContent} background`;
-});
+let draw = (made.night = makers.night()), seen = false, last = 0;
 
-// The night scene is the app's own animation. It only runs while on screen.
-const draw = night(), ctx = canvas.getContext("2d");
-let seen = false, last = 0;
-const started = performance.now();
-function frame(now) {
-  const w = canvas.clientWidth, h = canvas.clientHeight, scale = Math.min(devicePixelRatio, 2);
-  if (w && h) {
-    if (canvas.width !== Math.round(w * scale)) { canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); }
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    draw(ctx, w, h, now / 1000, Math.min(now - last, 100) / 1000);
-    const left = 1500 - (Math.floor((now - started) / 1000) % 1500);
-    clock.textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
-  }
+function paint(now) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, scale = Math.min(devicePixelRatio, 1.5);
+  const pw = Math.round(w * scale), ph = Math.round(h * scale);
+  if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  draw(ctx, w, h, now / 1000, Math.min(now - last, 100) / 1000);
   last = now;
-  if (seen && !calm) requestAnimationFrame(frame);
+}
+function loop(now) {
+  if (!seen) return;
+  paint(now);
+  requestAnimationFrame(loop);
 }
 new IntersectionObserver(([e]) => {
   const start = e.isIntersecting && !seen;
-  seen = e.isIntersecting;
-  if (start) requestAnimationFrame(frame);
-}).observe(canvas.parentElement);
+  seen = e.isIntersecting && !calm;
+  if (start) requestAnimationFrame(calm ? paint : loop);
+}).observe(canvas);
+addEventListener("resize", () => paint(performance.now()));
 
-// Type the example once, coloured the way the app colours it.
-const typed = document.querySelector("#typed");
-if (!calm) {
-  const nodes = [...typed.childNodes].map((n) => [n, n.textContent]);
-  for (const [n] of nodes) n.textContent = "";
-  typed.classList.add("typing");
-  (async () => {
-    for (const [n, text] of nodes) for (const c of text) {
-      n.textContent += c;
-      await new Promise((r) => setTimeout(r, 45));
-    }
-    typed.classList.remove("typing");
-  })();
-}
+const buttons = [...document.querySelectorAll("[data-scene]")];
+for (const b of buttons) b.addEventListener("click", () => {
+  for (const x of buttons) x.setAttribute("aria-pressed", String(x === b));
+  draw = made[b.dataset.scene] ??= makers[b.dataset.scene]();
+  canvas.setAttribute("aria-label", `Animated background: ${b.textContent}`);
+  paint(performance.now());
+});

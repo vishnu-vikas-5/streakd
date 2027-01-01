@@ -1,258 +1,314 @@
 // Generated from src/night.ts by `npm run site`.
-/** A hooded developer working late by a rainy window. Drawn in code, lit by the laptop. */
+/** The night shift: a small pixel developer with headphones, a laptop and a cat.
+ *  Every pixel is drawn here on a 240 by 135 grid, then enlarged without smoothing. */
+const W = 240, H = 135, DESK = 118;
                                     
-const rnd = (a        , b        ) => a + Math.random() * (b - a);
-const TAU = Math.PI * 2;
 
-                                                                                              
+const C = {
+  night: "#15132a", dusk: "#1d1938", haze: "#282149", far: "#2a2350", near: "#1b1735",
+  sun: "#ff8c82", sunLow: "#f9776f", cloud: "#ffb3a1", star: "#ff9d92", cream: "#fff0dc", amber: "#ffc76b", mint: "#7fe0c3", mintDark: "#45a893",
+  line: "#0b0916", hood: "#1a1724", hoodMid: "#2b2638", hoodLight: "#453d57", inside: "#100d19",
+  skin: "#f4b58c", skinLow: "#dd9170", blush: "#f0897a", hair: "#2a1a22", hairLight: "#4a2f38", beard: "#8a5646",
+  lid: "#c9cce4", lidLow: "#9da1c6", lidEdge: "#6f73a0", desk: "#8a5148", deskTop: "#b06c58", deskLow: "#5c3238", deskLine: "#733f3e",
+  cat: "#ffe3c2", catLow: "#eebd94", catDark: "#3a2430",
+};
+const SPRITES = [
+  ["..#.#..", ".#...#.", "#.....#", ".#...#.", "..#.#.."],
+  [".##.##.", ".#...#.", "#.....#", ".#...#.", ".##.##."],
+  ["..#..", "..#..", "#####", "..#..", "..#.."],
+  [".#.#.", "#####", "#####", ".###.", "..#.."],
+  ["....#", "...#.", "#.#..", ".#..."],
+];
 
-function buildCity(w        , h        , desk        )       {
-  const row = (min        , max        , wide        ) => {
-    const out             = [];
-    for (let x = -20; x < w + 20;) {
-      const bw = rnd(wide * 0.6, wide * 1.4);
-      out.push([x, desk - rnd(min, max) * h, bw]);
-      x += bw + rnd(0, 6);
-    }
-    return out;
-  };
-  const far = row(0.3, 0.52, 62), near = row(0.14, 0.34, 88), lights             = [];
-  for (const [x, y, bw] of near                              )
-    for (let ly = y + 12; ly < desk - 8; ly += 17)
-      for (let lx = x + 9; lx < x + bw - 10; lx += 14) if (Math.random() < 0.34) lights.push([lx, ly, rnd(0, TAU), Math.random()]);
-  return { w, h, far, near, lights };
-}
-
-function shape(ctx     , fill                         , path        ) {
-  ctx.fillStyle = fill;
-  ctx.fill(new Path2D(path));
-}
+/** When the list covers the middle of the screen, leave just the skyline behind it. */
+export const stage = { empty: false };
 
 export function night() {
-  let city              = null;
-  const drops = Array.from({ length: 130 }, () => ({ x: Math.random(), y: Math.random(), v: rnd(0.9, 1.7), l: rnd(9, 24) }));
-  const beads = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), r: rnd(0.8, 2.3), v: Math.random() < 0.3 ? rnd(0.01, 0.05) : 0 }));
-  const code = Array.from({ length: 24 }, () => [rnd(0, 7), rnd(7, 19), Math.floor(rnd(0, 4))]         );
-  const ink = ["#ffb454", "#7fd1b9", "#c4a5f5", "#cfe3ff"];
+  const [canvas, backdrop, plain] = [0, 0, 0].map(() => document.createElement("canvas"))                                                             ;
+  for (const c of [canvas, backdrop, plain]) { c.width = W; c.height = H; }
+  const art = canvas.getContext("2d") , sky = backdrop.getContext("2d") ;
+  let pen = sky;
+  const px = (color        , x        , y        , w = 1, h = 1) => {
+    pen.fillStyle = color;
+    pen.fillRect(Math.round(x), Math.round(y), w, h);
+  };
+  /** A filled pixel ellipse. */
+  const blob = (color        , cx        , cy        , rx        , ry        , from = -ry, to = ry) => {
+    for (let y = Math.ceil(from); y <= to; y++) {
+      const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y / (ry + 0.5)) ** 2)));
+      if (half > 0) px(color, cx - half, cy + y, half * 2, 1);
+    }
+  };
+  const stamp = (rows          , color        , x        , y        ) =>
+    rows.forEach((row, j) => [...row].forEach((c, i) => c === "#" && px(color, x + i, y + j)));
+
+  // A fixed sequence, so the city looks the same every time.
+  let seed = 7;
+  const rnd = (a        , b        ) => a + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (b - a);
+
+  px(C.night, 0, 0, W, H);
+  px(C.dusk, 0, 58, W, H);
+  px(C.haze, 0, 92, W, H);
+  for (let x = 0; x < W; x += 2) {
+    for (const [y, c] of [[56, C.dusk], [90, C.haze]]         ) { px(c, x, y); px(c, x + 1, y + 1); }
+  }
+  plain.getContext("2d") .drawImage(backdrop, 0, 0);
+  blob(C.sun, 120, 82, 43, 43);
+  for (let y = 100; y < 126; y += 5) for (let i = 0; i < 2; i++) blob(C.sunLow, 120, 82, 43, 43, y - 82 + i, y - 82 + i);
+  const lights                                                   = [];
+  const city                                             = [];
+  const build = (...b                                          ) => city.push(b);
+  for (const [color, low, high, wide] of [[C.far, 14, 38, 13], [C.near, 6, 24, 17]]         )
+    for (let x = -4; x < W;) {
+      const w = Math.round(rnd(wide * 0.6, wide * 1.3)), top = DESK - Math.round(rnd(low, high) * (Math.abs(x - 116) < 46 ? 0.45 : 1));
+      build(color, x, top, w, H);
+      if (rnd(0, 1) > 0.7) build(color, x + (w >> 1), top - 4, 1, 4);
+      for (let y = top + 3; y < DESK - 3; y += 4) for (let i = x + 2; i < x + w - 2; i += 3)
+        if (rnd(0, 1) < (color === C.near ? 0.34 : 0.16)) lights.push({ x: i, y, c: rnd(0, 1) > 0.25 ? C.amber : rnd(0, 1) > 0.5 ? C.sun : C.mint, p: rnd(0, 60) });
+      x += w + Math.round(rnd(0, 2));
+    }
+  for (const layer of [sky, plain.getContext("2d") ]) { pen = layer; for (const b of city) px(...b); }
+  const stars = Array.from({ length: 34 }, () => ({ x: rnd(0, W), y: rnd(2, 84), big: rnd(0, 1) > 0.72, p: rnd(0, 7) }))
+    .filter((s) => Math.hypot(s.x - 120, s.y - 82) > 50);
+  const clouds = [[20, 66, 1.1, 24], [92, 74, 0.7, 20], [150, 62, 0.9, 28], [214, 84, 0.6, 22]]         ;
+  const pops                                                                                      = [];
+  let nextPop = 0;
+  pen = art;
+
+  function cloud(x        , y        , w        , color        ) {
+    px(color, x + 4, y, w - 10, 1);
+    px(color, x, y + 1, w, 2);
+    px(color, x + 6, y + 3, w - 9, 1);
+  }
+
+  function cat(t        ) {
+    const x = 69, y = DESK;
+    const flick = [0, 1, 2, 1][Math.floor(t * 2.4) % 4] , breathe = Math.sin(t * 1.7) > 0 ? 1 : 0;
+    px(C.line, x - 17, y - 4, 9, 5);
+    px(C.line, x - 18, y - 9 - flick, 5, 8 + flick);
+    px(C.cat, x - 16, y - 3, 9, 3);
+    px(C.cat, x - 17, y - 8 - flick, 3, 7 + flick);
+    px(C.catLow, x - 17, y - 8 - flick, 3, 2);
+    blob(C.line, x, y - 7 - breathe, 11, 9);
+    blob(C.cat, x, y - 7 - breathe, 10, 8);
+    px(C.cat, x - 9, y - 4, 18, 4);
+    px(C.catLow, x + 5, y - 11, 4, 1);
+    px(C.catLow, x + 6, y - 8, 3, 1);
+    const hy = y - 20 - breathe;
+    for (const [side, twitch] of [[-1, 0], [1, t % 5.3 < 0.25 ? 1 : 0]]         ) {
+      const ex = side < 0 ? x - 9 : x + 4;
+      px(C.line, ex, hy - 11 + twitch, 5, 6);
+      px(C.cat, ex + 1, hy - 10 + twitch, 3, 6);
+      px(C.blush, ex + 2, hy - 8 + twitch, 1, 3);
+    }
+    blob(C.line, x, hy, 11, 8);
+    blob(C.cat, x, hy, 10, 7);
+    px(C.catLow, x - 1, hy - 7, 2, 3);
+    px(C.catLow, x - 4, hy - 7, 1, 2);
+    px(C.catLow, x + 3, hy - 7, 1, 2);
+    if (t % 6.2 < 0.2) { px(C.catDark, x - 6, hy, 3); px(C.catDark, x + 3, hy, 3); }
+    else for (const e of [x - 5, x + 3]) { px(C.catDark, e, hy - 2, 2, 3); px(C.cream, e, hy - 2); }
+    px(C.blush, x - 1, hy + 1, 2);
+    px(C.catDark, x - 2, hy + 2);
+    px(C.catDark, x + 1, hy + 2);
+    px(C.line, x - 2, y - 2, 1, 2);
+    px(C.line, x + 2, y - 2, 1, 2);
+  }
+
+  function developer(t        , typing         ) {
+    const cx = 120;
+    const beat = Math.sin(t * 5.2) > 0.1 ? 1 : 0; // nodding along to the music
+    const lean = Math.sin(t * 0.35) > 0.72 ? 1 : 0;
+    // Shoulders and sleeves.
+    blob(C.line, cx, DESK, 36, 32, -32, 0);
+    blob(C.hood, cx, DESK, 35, 31, -31, 0);
+    blob(C.hoodMid, cx - 2, DESK, 30, 28, -28, -14);
+    blob(C.hood, cx + 3, DESK, 29, 26, -26, -10);
+    for (const s of [-1, 1]) {
+      px(C.line, cx + s * 24 - (s < 0 ? 0 : 1), DESK - 13, 1, 12);
+      px(C.hoodLight, cx + s * 31, DESK - 13, 1, 5);
+    }
+    // Hood, lit from behind by the sun.
+    const x = cx + lean, y = 73 + beat;
+    px(C.line, x - 5, y - 25, 10, 4);
+    px(C.hoodMid, x - 4, y - 24, 8, 4);
+    blob(C.line, x, y, 25, 23);
+    blob(C.hoodMid, x, y, 24, 22);
+    blob(C.hood, x + 2, y + 1, 22, 21);
+    px(C.hoodLight, x - 15, y - 15, 6, 1);
+    px(C.hoodLight, x - 18, y - 12, 3, 2);
+    px(C.hoodLight, x - 20, y - 9, 2, 3);
+    blob(C.line, x, y + 3, 19, 17);
+    blob(C.inside, x, y + 3, 18, 16);
+    // Face.
+    blob(C.skin, x, y + 4, 16, 13);
+    blob(C.skinLow, x, y + 4, 16, 13, 9, 13);
+    px(C.skinLow, x - 15, y + 2, 1, 6);
+    px(C.skinLow, x + 14, y + 2, 1, 6);
+    // Short beard along the jaw.
+    blob(C.beard, x, y + 4, 16, 13, 10, 13);
+    px(C.beard, x - 14, y + 11, 2, 2);
+    px(C.beard, x + 12, y + 11, 2, 2);
+    px(C.beard, x - 12, y + 12, 3, 2);
+    px(C.beard, x + 9, y + 12, 3, 2);
+    // Messy fringe.
+    blob(C.hair, x, y + 3, 17, 14, -14, -7);
+    [[-16, 6], [-13, 8], [-10, 6], [-7, 7], [-4, 5], [-1, 6], [2, 4], [5, 6], [8, 5], [11, 8], [14, 6]].forEach(([dx, len]) => px(C.hair, x + dx , y - 6, 3, len  - 1));
+    px(C.hairLight, x - 8, y - 9, 5, 1);
+    px(C.hairLight, x - 10, y - 7, 2, 1);
+    px(C.hairLight, x + 3, y - 8, 4, 1);
+    // Eyes follow the code, glance at the cat, and blink.
+    const glance = t % 17 > 14.5 ? -2 : typing ? [-1, 0, 1, 0][Math.floor(t * 1.5) % 4]  : 0;
+    const closed = t % 4.1 < 0.14 || (t % 11 > 5 && t % 11 < 5.12);
+    for (const e of [x - 9, x + 5]) {
+      if (closed) px(C.hair, e, y + 5, 4);
+      else {
+        px(C.cream, e, y + 2, 4, 5);
+        px(C.hair, e + 1 + Math.sign(glance), y + 2, 3 - (glance > 0 ? 1 : 0), 5);
+        px(C.cream, e + 1 + Math.sign(glance), y + 3);
+      }
+      px(C.hair, e, y - 1, 5);
+    }
+    px(C.blush, x - 12, y + 8, 3, 2);
+    px(C.blush, x + 9, y + 8, 3, 2);
+    px(C.skinLow, x - 1, y + 7, 2);
+    px(C.hair, x - 2, y + 11, 4);
+    if (!typing) px(C.hair, x - 3, y + 10);
+    // Headphones.
+    blob(C.mint, x, y - 1, 26, 25, -25, -23);
+    for (const [dy, dx] of [[-25, 7], [-24, 9], [-23, 11], [-22, 12], [-21, 14], [-19, 17], [-17, 20], [-14, 23], [-10, 25]]         ) for (const s of [-1, 1]) px(C.mint, x + s * dx - (s > 0 ? 1 : 2), y + dy, 3, 4);
+    for (const s of [-1, 1]) {
+      const ex = s < 0 ? x - 29 : x + 21;
+      px(C.line, ex, y - 7, 8, 17);
+      px(C.mint, ex + 1, y - 6, 6, 15);
+      px(C.mintDark, s < 0 ? ex + 5 : ex + 1, y - 6, 2, 15);
+      px(C.cream, s < 0 ? ex + 2 : ex + 5, y - 4, 1, 4);
+    }
+    // Drawstrings.
+    px(C.cream, x - 6, y + 20, 1, 5);
+    px(C.cream, x + 5, y + 20, 1, 4);
+  }
+
+  function laptop(t        , typing         ) {
+    const flash = typing && t % 0.9 < 0.1;
+    const step = Math.floor(t * 9);
+    // Hands first, so the lid sits in front.
+    [91, 141].forEach((x, i) => {
+      const up = typing && (step * 7 + i * 3 + (step >> 2)) % 5 < 2 ? 1 : 0;
+      px(C.line, x - 1, DESK - 8 - up, 10, 8);
+      px(C.hoodMid, x + (i ? 5 : 0), DESK - 7 - up, 3, 6);
+      px(C.skin, x + (i ? 0 : 3), DESK - 7 - up, 5, 6);
+      px(C.skinLow, x + (i ? 0 : 3), DESK - 2 - up, 5, 1);
+      px(C.skinLow, x + (i ? 2 : 5), DESK - 5 - up, 1, 3);
+    });
+    px(C.line, 96, DESK - 25, 48, 26);
+    px(C.lid, 97, DESK - 24, 46, 23);
+    px(C.lidLow, 97, DESK - 8, 46, 7);
+    for (let x = 97; x < 143; x += 2) px(C.lidLow, x, DESK - 9);
+    px(flash ? C.cream : C.mint, 98, DESK - 25, 44, 1);
+    px(C.lidEdge, 94, DESK - 1, 52, 2);
+    px(C.line, 94, DESK + 1, 52, 1);
+    for (const [x, y, c] of [[0, 2, "#a66a8c"], [1, 2, "#d9757f"], [2, 2, C.sun], [1, 1, "#e87f80"], [2, 1, C.sun], [2, 0, C.cream]]         )
+      px(c, 114 + x * 4, DESK - 19 + y * 4, 3, 3);
+  }
+
+  function props(t        ) {
+    // Mug with steam.
+    px(C.line, 162, DESK - 11, 13, 13);
+    px(C.line, 174, DESK - 9, 5, 8);
+    px(C.sun, 174, DESK - 8, 4, 6);
+    px(C.haze, 175, DESK - 6, 1, 2);
+    px(C.sun, 163, DESK - 10, 11, 11);
+    px(C.sunLow, 163, DESK - 2, 11, 3);
+    px(C.cream, 165, DESK - 7, 1, 4);
+    px("#5b2f35", 164, DESK - 10, 9, 1);
+    for (let i = 0; i < 3; i++) {
+      const k = (t * 0.28 + i / 3) % 1;
+      pen.globalAlpha = Math.round(Math.sin(k * Math.PI) * 3) / 4;
+      px(C.cream, 167 + i + Math.round(Math.sin(t * 1.4 + i * 2 + k * 5) * 1.5), DESK - 13 - k * 15, 1, 2);
+      pen.globalAlpha = 1;
+    }
+    // Plant.
+    for (const [x, y, s] of [[200, 20, 0], [206, 25, 1], [211, 19, 2], [203, 14, 3]]         ) {
+      const sway = Math.sin(t * 0.8 + s) > 0.5 ? 1 : 0;
+      px(C.mintDark, x + 2, DESK - y + 4, 1, y - 12);
+      blob(C.mintDark, x + 2 + sway, DESK - y, 4, 4);
+      blob(C.mint, x + 1 + sway, DESK - y - 1, 2, 2);
+    }
+    px(C.line, 197, DESK - 11, 19, 13);
+    px(C.cream, 198, DESK - 10, 17, 3);
+    px(C.catLow, 199, DESK - 7, 15, 8);
+    px(C.cream, 200, DESK - 7, 3, 7);
+    // Books.
+    for (const [x, y, w, c] of [[16, 5, 26, C.sunLow], [19, 10, 22, C.mintDark], [17, 15, 20, C.amber]]         ) {
+      px(C.line, x - 1, DESK - y, w + 2, 6);
+      px(c, x, DESK - y + 1, w, 4);
+      px(C.cream, x + w - 4, DESK - y + 2, 3, 2);
+    }
+  }
+
+  function compose(t        , dt        ) {
+    art.drawImage(stage.empty ? plain : backdrop, 0, 0);
+    for (const s of stars) {
+      const k = Math.sin(t * 1.3 + s.p);
+      if (k > -0.7) px(s.big && k > 0.2 ? C.cream : C.star, s.x, s.y, s.big ? 2 : 1, s.big ? 2 : 1);
+    }
+    for (const l of lights) if ((t + l.p) % 60 < 47) px(l.c, l.x, l.y, 1, 2);
+    const shot = (t % 23) * 70;
+    if (shot < 110) for (let i = 0; i < 7; i++) { art.globalAlpha = 1 - i / 7; px(C.cream, 30 + shot - i * 2, 8 + (shot - i * 2) * 0.35, 2, 1); }
+    art.globalAlpha = 1;
+    for (const [x, y, v, w] of clouds) {
+      const at = ((x + t * v) % (W + 40)) - 40;
+      cloud(at, y, w, !stage.empty && Math.hypot(at + w / 2 - 120, y - 82) < 46 ? C.cloud : "#3a2f5e");
+    }
+
+    if (stage.empty) return;
+    const typing = Math.sin(t * 0.7) + Math.sin(t * 1.9) * 0.6 > -0.5;
+    px(C.line, 0, DESK - 1, W, 1);
+    developer(t, typing);
+    px(C.deskTop, 0, DESK, W, 2);
+    px(C.desk, 0, DESK + 2, W, 7);
+    px(C.deskLow, 0, DESK + 9, W, H);
+    for (const [x, y, w] of [[8, 4, 30], [60, 6, 24], [150, 4, 36], [204, 7, 28], [104, 7, 22]]         ) px(C.deskLine, x, DESK + y, w, 1);
+    px(C.deskLine, 90, DESK + 2, 60, 2);
+    laptop(t, typing);
+    cat(t);
+    props(t);
+
+    // Little bits of code pop up as he types.
+    if (typing && t > nextPop) {
+      nextPop = t + 0.7 + Math.random() * 0.9;
+      const kind = Math.floor(Math.random() * SPRITES.length);
+      pops.push({ x: Math.random() < 0.5 ? 78 + Math.random() * 8 : 150 + Math.random() * 8, y: 88, age: 0, kind, color: [C.mint, C.cream, C.amber, C.cream][Math.floor(Math.random() * 4)] , drift: Math.random() * 6 });
+    }
+    for (const p of pops) {
+      p.age += dt;
+      p.y -= dt * 15;
+      if (p.age > 0.35 || p.age % 0.1 < 0.05) {
+        art.globalAlpha = p.age > 1.7 ? 0.5 : 1;
+        stamp(SPRITES[p.kind] , p.color, Math.round(p.x + Math.sin(p.age * 3 + p.drift) * 2), Math.round(p.y));
+      }
+    }
+    art.globalAlpha = 1;
+    while (pops.length && pops[0] .age > 2.2) pops.shift();
+    if (nextPop > t + 3) nextPop = t;
+  }
 
   return (ctx     , w        , h        , t        , dt        ) => {
-    const desk = h - Math.max(74, h * 0.13);
-    if (!city || city.w !== w || city.h !== h) city = buildCity(w, h, desk);
-
-    // Sky, moon and city through the window.
-    const sky = ctx.createLinearGradient(0, 0, 0, desk);
-    sky.addColorStop(0, "#070b1a");
-    sky.addColorStop(0.6, "#131c3a");
-    sky.addColorStop(1, "#2b2c50");
-    ctx.fillStyle = sky;
+    compose(t, dt);
+    ctx.fillStyle = C.night;
     ctx.fillRect(0, 0, w, h);
-    const mx = w * 0.79, my = h * (w < h ? 0.37 : 0.17), mr = Math.min(w, h) * 0.048;
-    const halo = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 6);
-    halo.addColorStop(0, "rgba(214,224,255,.34)");
-    halo.addColorStop(1, "rgba(214,224,255,0)");
-    ctx.fillStyle = halo;
-    ctx.fillRect(mx - mr * 6, my - mr * 6, mr * 12, mr * 12);
-    ctx.fillStyle = "#dfe6fb";
-    ctx.beginPath();
-    ctx.arc(mx, my, mr, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = "#161e3c";
-    for (const [x, y, bw] of city.far                              ) ctx.fillRect(x, y, bw, desk - y);
-    ctx.fillStyle = "#0c1226";
-    for (const [x, y, bw] of city.near                              ) ctx.fillRect(x, y, bw, desk - y);
-    for (const [x, y, p, kind] of city.lights                                      ) {
-      // A few windows switch on and off; the rest just glow.
-      if (kind > 0.85 && Math.sin(t * 0.16 + p) < 0) continue;
-      ctx.fillStyle = kind > 0.6 ? "rgba(150,190,255,.45)" : "rgba(255,196,118,.55)";
-      ctx.fillRect(x, y, 5, 7);
+    // Fill wide windows edge to edge; on a phone, keep the desk in view and add sky.
+    const scale = Math.max(w / W, Math.min(h / H, w / 138));
+    const x = (w - W * scale) / 2, y = h - H * scale + Math.min(h * 0.05, 7 * scale);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(canvas, x, y, W * scale, H * scale);
+    ctx.imageSmoothingEnabled = true;
+    if (y > 0) for (const s of stars) {
+      // The same stars, mirrored into the extra sky.
+      ctx.fillStyle = C.star;
+      const size = scale * (s.big ? 2 : 1);
+      ctx.fillRect(x + Math.round(s.x) * scale, y - Math.round(s.y * 1.6) * scale, size, size);
     }
-
-    // Rain, then beads of water sliding down the glass.
-    ctx.strokeStyle = "rgba(176,198,240,.24)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (const d of drops) {
-      d.y += d.v * dt;
-      if (d.y > 1) { d.y = -0.05; d.x = Math.random(); }
-      const x = d.x * w - d.y * 26, y = d.y * desk;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - d.l * 0.16, y + d.l);
-    }
-    ctx.stroke();
-    ctx.fillStyle = "rgba(205,220,250,.32)";
-    for (const b of beads) {
-      b.y += b.v * dt;
-      if (b.y > 1) { b.y = 0; b.x = Math.random(); }
-      ctx.beginPath();
-      ctx.arc(b.x * w, b.y * desk, b.r, 0, TAU);
-      ctx.fill();
-    }
-    ctx.fillStyle = "#090c15";
-    for (const x of [0.09, 0.91]) ctx.fillRect(w * x - 5, 0, 10, desk);
-
-    // Everything from here on is drawn in units around the middle of the desk.
-    const s = Math.min((h * 0.47) / 330, (w * 0.94) / 440);
-    const keys = Math.sin(t * 17) * Math.max(0, Math.sin(t * 0.9) + 0.55); // bursts of typing
-    const breath = Math.sin(t * 1.25) * 1.6;
-    const glow = 0.86 + 0.06 * Math.sin(t * 2.1) + 0.05 * Math.sin(t * 7.3);
-    ctx.save();
-    ctx.translate(w / 2, desk);
-    ctx.scale(s, s);
-    const aura = ctx.createRadialGradient(0, -120, 20, 0, -120, 300);
-    aura.addColorStop(0, `rgba(126,178,255,${0.34 * glow})`);
-    aura.addColorStop(1, "rgba(126,178,255,0)");
-    ctx.fillStyle = aura;
-    ctx.fillRect(-320, -420, 640, 420);
-
-    // Body and sleeves, lit from the front.
-    ctx.save();
-    ctx.translate(0, breath * 0.6);
-    const cloth = ctx.createRadialGradient(0, -90, 15, 0, -110, 190);
-    cloth.addColorStop(0, "#7fb8a8");
-    cloth.addColorStop(0.45, "#2d5f5b");
-    cloth.addColorStop(1, "#153231");
-    shape(ctx, cloth, "M-172 12 C-170 -70 -142 -128 -78 -150 C-40 -164 40 -164 78 -150 C142 -128 170 -70 172 12 Z");
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.scale(side, 1);
-      ctx.translate(0, side * keys * 1.1);
-      shape(ctx, "rgba(8,26,27,.5)", "M118 12 C122 -40 112 -74 96 -98 C104 -60 100 -26 84 12 Z");
-      shape(ctx, cloth, "M176 14 C174 -20 160 -44 134 -42 C108 -38 84 -16 66 14 Z");
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // Head: hood, face in shadow, glasses full of code.
-    ctx.save();
-    ctx.translate(Math.sin(t * 0.43) * 2.2, breath + Math.abs(keys) * 0.5);
-    ctx.rotate(Math.sin(t * 0.31) * 0.022);
-    const hood = ctx.createRadialGradient(0, -170, 24, 0, -205, 118);
-    hood.addColorStop(0, "#8cc4b3");
-    hood.addColorStop(0.55, "#33706a");
-    hood.addColorStop(1, "#1a3f3e");
-    shape(ctx, hood, "M0 -306 C-58 -304 -88 -256 -87 -208 C-86 -172 -76 -146 -54 -130 C-24 -116 24 -116 54 -130 C76 -146 86 -172 87 -208 C88 -256 58 -304 0 -306 Z");
-    shape(ctx, "#0b0f1e", "M0 -280 C-43 -278 -61 -244 -60 -208 C-59 -172 -42 -138 0 -132 C42 -138 59 -172 60 -208 C61 -244 43 -278 0 -280 Z");
-    const skin = ctx.createLinearGradient(0, -142, 0, -262);
-    skin.addColorStop(0, "#c79a80");
-    skin.addColorStop(0.5, "#8a6259");
-    skin.addColorStop(1, "#2b2330");
-    shape(ctx, skin, "M0 -262 C-34 -262 -46 -236 -45 -208 C-44 -176 -27 -146 0 -144 C27 -146 44 -176 45 -208 C46 -236 34 -262 0 -262 Z");
-    shape(ctx, "#15121d", "M-46 -222 C-44 -254 -24 -268 4 -266 C32 -264 46 -246 46 -220 C36 -236 24 -242 10 -240 C2 -248 -28 -246 -46 -222 Z");
-    ctx.strokeStyle = "rgba(64,38,38,.75)";
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = "round";
-    ctx.stroke(new Path2D("M-9 -164 Q1 -160 10 -165"));
-    ctx.stroke(new Path2D("M-3 -184 Q1 -180 5 -184"));
-    const blink = t % 4.7 < 0.13;
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(side * 22 - 17, -218, 34, 25, 8);
-      ctx.fillStyle = `rgba(60,98,160,${0.8 * glow})`;
-      ctx.fill();
-      ctx.clip();
-      const scroll = (t * 9) % (code.length * 5);
-      for (let i = 0; i < code.length * 2; i++) {
-        const y = -220 + i * 5 - scroll;
-        if (y < -222 || y > -192) continue;
-        const [indent, length, color] = code[i % code.length] ;
-        ctx.fillStyle = ink[color] ;
-        ctx.globalAlpha = 0.9 * glow;
-        ctx.fillRect(side * 22 - 14 + indent, y, length, 2.1);
-      }
-      ctx.globalAlpha = 1;
-      if (blink) { ctx.fillStyle = "rgba(70,48,52,.75)"; ctx.fillRect(side * 22 - 17, -218, 34, 25); }
-      ctx.restore();
-      ctx.strokeStyle = "#0a0c14";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(side * 22 - 17, -218, 34, 25, 8);
-      ctx.stroke();
-    }
-    ctx.stroke(new Path2D("M-5 -208 Q0 -212 5 -208"));
-    ctx.strokeStyle = "#d8dff0";
-    ctx.lineWidth = 2.6;
-    const swing = Math.sin(t * 1.25) * 1.5;
-    ctx.stroke(new Path2D(`M-24 -126 Q${-27 + swing} -104 ${-24 + swing} -86`));
-    ctx.stroke(new Path2D(`M24 -126 Q${27 + swing} -108 ${25 + swing} -93`));
-    ctx.restore();
-
-    // Desk, with the laptop's light spilling over it.
-    ctx.fillStyle = "#10131f";
-    ctx.fillRect(-w / s, 0, (2 * w) / s, h);
-    const spill = ctx.createRadialGradient(0, 0, 10, 0, 0, 260);
-    spill.addColorStop(0, `rgba(126,178,255,${0.3 * glow})`);
-    spill.addColorStop(1, "rgba(126,178,255,0)");
-    ctx.fillStyle = spill;
-    ctx.fillRect(-260, 0, 520, 120);
-    ctx.fillStyle = "rgba(255,255,255,.07)";
-    ctx.fillRect(-w / s, 0, (2 * w) / s, 1.5);
-
-    // Laptop, seen from behind, with Streakd's rising squares as its logo.
-    const lid = ctx.createLinearGradient(0, -112, 0, 4);
-    lid.addColorStop(0, "#39415a");
-    lid.addColorStop(1, "#1d2335");
-    ctx.fillStyle = lid;
-    ctx.beginPath();
-    ctx.roundRect(-96, -112, 192, 116, [9, 9, 3, 3]);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(178,208,255,${0.75 * glow})`;
-    ctx.lineWidth = 1.6;
-    ctx.stroke(new Path2D("M-88 -112 L88 -112"));
-    ctx.shadowColor = "#ffb454";
-    ctx.shadowBlur = 14 * s;
-    ctx.fillStyle = "#ffb454";
-    for (const [cx, cy, a] of [[-16, 0, 0.45], [0, 0, 0.7], [16, 0, 1], [0, -16, 0.8], [16, -16, 1], [16, -32, 1]]         ) {
-      ctx.globalAlpha = a * (0.85 + 0.15 * Math.sin(t * 1.6));
-      ctx.beginPath();
-      ctx.roundRect(cx - 6.5, -46 + cy, 13, 13, 3);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "#2c344b";
-    ctx.beginPath();
-    ctx.roundRect(-108, 2, 216, 7, 3);
-    ctx.fill();
-
-    // Mug and steam.
-    ctx.strokeStyle = "#a5543f";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(174, -17, 10, -1.4, 1.4);
-    ctx.stroke();
-    ctx.fillStyle = "#bf6549";
-    ctx.beginPath();
-    ctx.roundRect(138, -37, 36, 42, [3, 3, 9, 9]);
-    ctx.fill();
-    ctx.fillStyle = `rgba(170,205,255,${0.3 * glow})`;
-    ctx.fillRect(138, -34, 4, 32);
-    for (let i = 0; i < 3; i++) {
-      const k = (t * 0.24 + i / 3) % 1;
-      ctx.strokeStyle = `rgba(222,230,248,${0.34 * Math.sin(k * Math.PI)})`;
-      ctx.lineWidth = 2 + k * 4;
-      ctx.beginPath();
-      for (let j = 0; j <= 8; j++) ctx.lineTo(156 + Math.sin(t * 1.3 + j * 0.7 + i * 2) * (2 + j * 0.8), -42 - k * 42 - j * 4);
-      ctx.stroke();
-    }
-
-    // The cat, keeping watch.
-    ctx.save();
-    ctx.translate(-164, 4);
-    const tail = Math.sin(t * 1.1) * 13;
-    ctx.strokeStyle = "#090b14";
-    ctx.lineWidth = 8;
-    ctx.stroke(new Path2D(`M-20 -5 C-46 -2 -52 -24 ${-44 + tail * 0.5} -42 Q${-40 + tail} -54 ${-34 + tail} -56`));
-    shape(ctx, "#090b14", "M-26 0 C-30 -30 -18 -52 0 -54 C18 -52 28 -28 25 0 Z");
-    const ear = t % 6.1 < 0.22 ? 3 : 0;
-    shape(ctx, "#090b14", `M-19 -62 L${-17 - ear} -87 L-6 -77 L7 -77 L18 -87 L20 -62 C18 -46 -17 -46 -19 -62 Z`);
-    if (t % 5.3 > 0.16) {
-      ctx.fillStyle = "#ffcf7d";
-      for (const x of [-7, 8]) { ctx.beginPath(); ctx.ellipse(x, -65, 2.9, 3.5, 0, 0, TAU); ctx.fill(); }
-      ctx.fillStyle = "#090b14";
-      for (const x of [-6.4, 8.6]) ctx.fillRect(x - 0.7, -68, 1.4, 6);
-    }
-    ctx.restore();
-    ctx.restore();
   };
 }

@@ -3,7 +3,7 @@
 A to-do and focus app for developers, on Mac, Windows and Android. The engine is Rust; the app is about 4 MB.
 
 - **Quick add:** `fix login bug #api !high tomorrow`
-- **Focus mode:** a timer over an animated late-night coding scene, code rain, a starfield, aurora or synthwave, with rain or brown noise
+- **Focus mode:** a timer over a little pixel developer on the night shift, code rain, a starfield, aurora or synthwave, with rain or brown noise
 - **Streaks:** with freezes you earn, a contribution graph, XP, a daily boss task and achievements
 - **Standup:** yesterday, today and blockers, ready to paste
 - **Mac widget:** your streak, graph and next tasks

@@ -14,3 +14,5 @@
 **Approaches:** Tauri (picked: one UI on three platforms, small binaries); fully native Rust GUI (weak Android and animation story); Flutter/Electron (not Rust).
 
 **Own calls:** JSON file with atomic writes, no database. A day counts toward the streak with one finished task or 10 focus minutes. The widget reads a snapshot file through a read-only sandbox exception, so no paid App Group is needed.
+
+**Added during the build, at the user's request:** the "Night shift" scene, an original pixel character drawn in code (`src/night.ts`), and a retro coral-on-navy theme across the app, widget, icon and page.

@@ -1,9 +1,11 @@
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/instrument-sans";
+import "@fontsource/jersey-10";
 import "./style.css";
 import { dispatch, highlight, inApp, isAndroid, isMac, type Command, type Settings, type TaskView, type View } from "./api";
 import { burst } from "./burst";
 import { calm, flip, h } from "./dom";
+import { stage } from "./night";
 import { pace, scenes, setScene } from "./scenes";
 import { chime, play, setVolume, sounds } from "./sound";
 import * as T from "./timer";
@@ -175,6 +177,11 @@ function row(t: TaskView, i: number) {
   return el;
 }
 
+/** The developer appears once the list is short enough not to cover him. */
+function setStage() {
+  stage.empty = !document.body.classList.contains("focusing") && (pane === "progress" || visible().length > 1);
+}
+
 function paintSelection() {
   for (const el of list.querySelectorAll<HTMLElement>(".row")) el.classList.toggle("selected", el.dataset.id === String(selected));
 }
@@ -205,6 +212,8 @@ function render() {
   const rows = visible();
   if (!rows.some((t) => t.id === selected)) selected = null;
   flip(list, () => list.replaceChildren(...(rows.length ? rows.map(row) : [empty()])));
+
+  setStage();
 
   const into = s.xp - s.levelStart, need = s.levelNext - s.levelStart;
   const got = view.achievements.filter((a) => a.unlocked).length;
@@ -470,6 +479,7 @@ function showTimer() {
   open(screen, () => {
     clearTimeout(idle);
     document.body.classList.remove("focusing");
+    setStage();
     pace.fps = 20;
     play("off", 0);
     void wake?.release().catch(() => {});
@@ -478,6 +488,7 @@ function showTimer() {
     banner();
   });
   document.body.classList.add("focusing");
+  setStage();
   pace.fps = 60;
   navigator.wakeLock?.request("screen").then((w) => { wake = w; }, () => {});
   clearInterval(ticker);
