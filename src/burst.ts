@@ -3,7 +3,7 @@ import { calm } from "./dom";
 const canvas = document.querySelector<HTMLCanvasElement>("#burst")!;
 const ctx = canvas.getContext("2d")!;
 const glyphs = ["{", "}", ";", "+", "<", "/>", "()", "=>", "*", "#", "1", "0"];
-const colors = ["#ff8c82", "#fff0dc", "#7fe0c3", "#ffc76b", "#b9a5ff"];
+const colors = ["#f0bd4f", "#f6edd8", "#a5d6a0", "#ff9b80", "#9fd0dc"];
 interface P { x: number; y: number; vx: number; vy: number; r: number; vr: number; life: number; max: number; g: string; c: string; s: number }
 let parts: P[] = [], running = false, last = 0;
 

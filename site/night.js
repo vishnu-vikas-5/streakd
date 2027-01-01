@@ -5,12 +5,12 @@ const W = 240, H = 135, DESK = 118;
                                     
 
 const C = {
-  night: "#15132a", dusk: "#1d1938", haze: "#282149", far: "#2a2350", near: "#1b1735",
-  sun: "#ff8c82", sunLow: "#f9776f", cloud: "#ffb3a1", star: "#ff9d92", cream: "#fff0dc", amber: "#ffc76b", mint: "#7fe0c3", mintDark: "#45a893",
-  line: "#0b0916", hood: "#1a1724", hoodMid: "#2b2638", hoodLight: "#453d57", inside: "#100d19",
-  skin: "#f4b58c", skinLow: "#dd9170", blush: "#f0897a", hair: "#2a1a22", hairLight: "#4a2f38", beard: "#8a5646",
-  lid: "#c9cce4", lidLow: "#9da1c6", lidEdge: "#6f73a0", desk: "#8a5148", deskTop: "#b06c58", deskLow: "#5c3238", deskLine: "#733f3e",
-  cat: "#ffe3c2", catLow: "#eebd94", catDark: "#3a2430",
+  night: "#22372d", dusk: "#294235", haze: "#324f3f", far: "#1d3127", near: "#172720", mist: "#3a5948",
+  sun: "#e9b44c", sunLow: "#dba03a", cloud: "#f4d388", star: "#b9c29a", cream: "#f6edd8", amber: "#f0c35a", red: "#c8503a", redDark: "#963724",
+  line: "#141a16", hood: "#1e1e1f", hoodMid: "#2e2e2f", hoodLight: "#4b4a48", inside: "#121313",
+  skin: "#eeb68a", skinLow: "#d3926a", blush: "#e28a6c", hair: "#2b1d17", hairLight: "#4d362a", beard: "#85583f",
+  lid: "#e4dac0", lidLow: "#cdc1a1", lidEdge: "#8f8467", glow: "#bfe3d2", desk: "#8a5a38", deskTop: "#ab7442", deskLow: "#5d3a25", deskLine: "#734829",
+  cat: "#e9a55b", catLow: "#cb7f3c", catDark: "#3a2117", leaf: "#86b56e", leafDark: "#4f7f4a", blue: "#4f8591", blueDark: "#3a6672",
 };
 const SPRITES = [
   ["..#.#..", ".#...#.", "#.....#", ".#...#.", "..#.#.."],
@@ -21,11 +21,11 @@ const SPRITES = [
 ];
 
 /** When the list covers the middle of the screen, leave just the skyline behind it. */
-export const stage = { empty: false };
+export const stage = { empty: false, still: false };
 
 export function night() {
-  const [canvas, backdrop, plain] = [0, 0, 0].map(() => document.createElement("canvas"))                                                             ;
-  for (const c of [canvas, backdrop, plain]) { c.width = W; c.height = H; }
+  const [canvas, backdrop, skyline] = [0, 0, 0].map(() => document.createElement("canvas"))                                                             ;
+  for (const c of [canvas, backdrop, skyline]) { c.width = W; c.height = H; }
   const art = canvas.getContext("2d") , sky = backdrop.getContext("2d") ;
   let pen = sky;
   const px = (color        , x        , y        , w = 1, h = 1) => {
@@ -52,9 +52,6 @@ export function night() {
   for (let x = 0; x < W; x += 2) {
     for (const [y, c] of [[56, C.dusk], [90, C.haze]]         ) { px(c, x, y); px(c, x + 1, y + 1); }
   }
-  plain.getContext("2d") .drawImage(backdrop, 0, 0);
-  blob(C.sun, 120, 82, 43, 43);
-  for (let y = 100; y < 126; y += 5) for (let i = 0; i < 2; i++) blob(C.sunLow, 120, 82, 43, 43, y - 82 + i, y - 82 + i);
   const lights                                                   = [];
   const city                                             = [];
   const build = (...b                                          ) => city.push(b);
@@ -64,10 +61,11 @@ export function night() {
       build(color, x, top, w, H);
       if (rnd(0, 1) > 0.7) build(color, x + (w >> 1), top - 4, 1, 4);
       for (let y = top + 3; y < DESK - 3; y += 4) for (let i = x + 2; i < x + w - 2; i += 3)
-        if (rnd(0, 1) < (color === C.near ? 0.34 : 0.16)) lights.push({ x: i, y, c: rnd(0, 1) > 0.25 ? C.amber : rnd(0, 1) > 0.5 ? C.sun : C.mint, p: rnd(0, 60) });
+        if (rnd(0, 1) < (color === C.near ? 0.34 : 0.16)) lights.push({ x: i, y, c: rnd(0, 1) > 0.25 ? C.amber : C.cream, p: rnd(0, 60) });
       x += w + Math.round(rnd(0, 2));
     }
-  for (const layer of [sky, plain.getContext("2d") ]) { pen = layer; for (const b of city) px(...b); }
+  pen = skyline.getContext("2d") ;
+  for (const b of city) px(...b);
   const stars = Array.from({ length: 34 }, () => ({ x: rnd(0, W), y: rnd(2, 84), big: rnd(0, 1) > 0.72, p: rnd(0, 7) }))
     .filter((s) => Math.hypot(s.x - 120, s.y - 82) > 50);
   const clouds = [[20, 66, 1.1, 24], [92, 74, 0.7, 20], [150, 62, 0.9, 28], [214, 84, 0.6, 22]]         ;
@@ -175,13 +173,13 @@ export function night() {
     px(C.hair, x - 2, y + 11, 4);
     if (!typing) px(C.hair, x - 3, y + 10);
     // Headphones.
-    blob(C.mint, x, y - 1, 26, 25, -25, -23);
-    for (const [dy, dx] of [[-25, 7], [-24, 9], [-23, 11], [-22, 12], [-21, 14], [-19, 17], [-17, 20], [-14, 23], [-10, 25]]         ) for (const s of [-1, 1]) px(C.mint, x + s * dx - (s > 0 ? 1 : 2), y + dy, 3, 4);
+    blob(C.red, x, y - 1, 26, 25, -25, -23);
+    for (const [dy, dx] of [[-25, 7], [-24, 9], [-23, 11], [-22, 12], [-21, 14], [-19, 17], [-17, 20], [-14, 23], [-10, 25]]         ) for (const s of [-1, 1]) px(C.red, x + s * dx - (s > 0 ? 1 : 2), y + dy, 3, 4);
     for (const s of [-1, 1]) {
       const ex = s < 0 ? x - 29 : x + 21;
       px(C.line, ex, y - 7, 8, 17);
-      px(C.mint, ex + 1, y - 6, 6, 15);
-      px(C.mintDark, s < 0 ? ex + 5 : ex + 1, y - 6, 2, 15);
+      px(C.red, ex + 1, y - 6, 6, 15);
+      px(C.redDark, s < 0 ? ex + 5 : ex + 1, y - 6, 2, 15);
       px(C.cream, s < 0 ? ex + 2 : ex + 5, y - 4, 1, 4);
     }
     // Drawstrings.
@@ -205,81 +203,112 @@ export function night() {
     px(C.lid, 97, DESK - 24, 46, 23);
     px(C.lidLow, 97, DESK - 8, 46, 7);
     for (let x = 97; x < 143; x += 2) px(C.lidLow, x, DESK - 9);
-    px(flash ? C.cream : C.mint, 98, DESK - 25, 44, 1);
+    px(flash ? C.cream : C.glow, 98, DESK - 25, 44, 1);
     px(C.lidEdge, 94, DESK - 1, 52, 2);
     px(C.line, 94, DESK + 1, 52, 1);
-    for (const [x, y, c] of [[0, 2, "#a66a8c"], [1, 2, "#d9757f"], [2, 2, C.sun], [1, 1, "#e87f80"], [2, 1, C.sun], [2, 0, C.cream]]         )
+    for (const [x, y, c] of [[0, 2, "#b9c29a"], [1, 2, "#8aa674"], [2, 2, "#4f7f4a"], [1, 1, "#6d9560"], [2, 1, "#4f7f4a"], [2, 0, "#2f5a3a"]]         )
       px(c, 114 + x * 4, DESK - 19 + y * 4, 3, 3);
   }
 
-  function props(t        ) {
-    // Mug with steam.
+  function props(t        , age        ) {
+    const drop = (delay        , draw            ) => { if (age > delay) shifted((enter(age, delay, 0.45) - 1) * 40, draw); };
+    drop(1.75, () => mug(t));
+    drop(1.9, () => plant(t));
+    drop(2.05, books);
+  }
+
+  function mug(t        ) {
     px(C.line, 162, DESK - 11, 13, 13);
     px(C.line, 174, DESK - 9, 5, 8);
-    px(C.sun, 174, DESK - 8, 4, 6);
+    px(C.blue, 174, DESK - 8, 4, 6);
     px(C.haze, 175, DESK - 6, 1, 2);
-    px(C.sun, 163, DESK - 10, 11, 11);
-    px(C.sunLow, 163, DESK - 2, 11, 3);
+    px(C.blue, 163, DESK - 10, 11, 11);
+    px(C.blueDark, 163, DESK - 2, 11, 3);
     px(C.cream, 165, DESK - 7, 1, 4);
-    px("#5b2f35", 164, DESK - 10, 9, 1);
+    px("#3b2418", 164, DESK - 10, 9, 1);
     for (let i = 0; i < 3; i++) {
       const k = (t * 0.28 + i / 3) % 1;
       pen.globalAlpha = Math.round(Math.sin(k * Math.PI) * 3) / 4;
       px(C.cream, 167 + i + Math.round(Math.sin(t * 1.4 + i * 2 + k * 5) * 1.5), DESK - 13 - k * 15, 1, 2);
       pen.globalAlpha = 1;
     }
-    // Plant.
+  }
+
+  function plant(t        ) {
     for (const [x, y, s] of [[200, 20, 0], [206, 25, 1], [211, 19, 2], [203, 14, 3]]         ) {
       const sway = Math.sin(t * 0.8 + s) > 0.5 ? 1 : 0;
-      px(C.mintDark, x + 2, DESK - y + 4, 1, y - 12);
-      blob(C.mintDark, x + 2 + sway, DESK - y, 4, 4);
-      blob(C.mint, x + 1 + sway, DESK - y - 1, 2, 2);
+      px(C.leafDark, x + 2, DESK - y + 4, 1, y - 12);
+      blob(C.leafDark, x + 2 + sway, DESK - y, 4, 4);
+      blob(C.leaf, x + 1 + sway, DESK - y - 1, 2, 2);
     }
     px(C.line, 197, DESK - 11, 19, 13);
     px(C.cream, 198, DESK - 10, 17, 3);
     px(C.catLow, 199, DESK - 7, 15, 8);
     px(C.cream, 200, DESK - 7, 3, 7);
-    // Books.
-    for (const [x, y, w, c] of [[16, 5, 26, C.sunLow], [19, 10, 22, C.mintDark], [17, 15, 20, C.amber]]         ) {
+  }
+
+  function books() {
+    for (const [x, y, w, c] of [[16, 5, 26, C.red], [19, 10, 22, C.blue], [17, 15, 20, C.amber]]         ) {
       px(C.line, x - 1, DESK - y, w + 2, 6);
       px(c, x, DESK - y + 1, w, 4);
       px(C.cream, x + w - 4, DESK - y + 2, 3, 2);
     }
   }
 
+  let born = -1;
+  /** 0 to 1 for something that starts `delay` seconds in; overshoots a little, like a bounce. */
+  const enter = (age        , delay        , time = 0.7) => {
+    const k = Math.min(1, Math.max(0, (age - delay) / time)) - 1;
+    return 1 + 2.2 * k ** 3 + 1.2 * k ** 2;
+  };
+  const shifted = (dy        , draw            ) => {
+    art.save();
+    art.translate(0, Math.round(dy));
+    draw();
+    art.restore();
+  };
+
   function compose(t        , dt        ) {
-    art.drawImage(stage.empty ? plain : backdrop, 0, 0);
+    if (stage.empty) born = -1;
+    else if (born < 0) born = t;
+    const age = stage.still ? 99 : t - born;
+    art.drawImage(backdrop, 0, 0);
     for (const s of stars) {
       const k = Math.sin(t * 1.3 + s.p);
       if (k > -0.7) px(s.big && k > 0.2 ? C.cream : C.star, s.x, s.y, s.big ? 2 : 1, s.big ? 2 : 1);
     }
+    if (!stage.empty) shifted((1 - enter(age, 0, 1.5)) * 70, () => {
+      blob(C.sun, 120, 82, 43, 43);
+      for (let y = 18; y < 43; y += 5) blob(C.sunLow, 120, 82, 43, 43, y, y + 1);
+    });
+    art.drawImage(skyline, 0, 0);
     for (const l of lights) if ((t + l.p) % 60 < 47) px(l.c, l.x, l.y, 1, 2);
     const shot = (t % 23) * 70;
     if (shot < 110) for (let i = 0; i < 7; i++) { art.globalAlpha = 1 - i / 7; px(C.cream, 30 + shot - i * 2, 8 + (shot - i * 2) * 0.35, 2, 1); }
     art.globalAlpha = 1;
     for (const [x, y, v, w] of clouds) {
       const at = ((x + t * v) % (W + 40)) - 40;
-      cloud(at, y, w, !stage.empty && Math.hypot(at + w / 2 - 120, y - 82) < 46 ? C.cloud : "#3a2f5e");
+      cloud(at, y, w, !stage.empty && Math.hypot(at + w / 2 - 120, y - 82) < 46 ? C.cloud : C.mist);
     }
 
     if (stage.empty) return;
     const typing = Math.sin(t * 0.7) + Math.sin(t * 1.9) * 0.6 > -0.5;
     px(C.line, 0, DESK - 1, W, 1);
-    developer(t, typing);
+    if (age > 0.5) shifted((1 - enter(age, 0.5, 0.8)) * 80, () => developer(t, typing));
     px(C.deskTop, 0, DESK, W, 2);
     px(C.desk, 0, DESK + 2, W, 7);
     px(C.deskLow, 0, DESK + 9, W, H);
     for (const [x, y, w] of [[8, 4, 30], [60, 6, 24], [150, 4, 36], [204, 7, 28], [104, 7, 22]]         ) px(C.deskLine, x, DESK + y, w, 1);
     px(C.deskLine, 90, DESK + 2, 60, 2);
-    laptop(t, typing);
-    cat(t);
-    props(t);
+    if (age > 1.1) shifted((enter(age, 1.1, 0.45) - 1) * 40, () => laptop(t, typing && age > 2));
+    if (age > 1.5) shifted((enter(age, 1.5, 0.5) - 1) * 50, () => cat(t));
+    props(t, age);
 
     // Little bits of code pop up as he types.
-    if (typing && t > nextPop) {
+    if (typing && age > 2.4 && t > nextPop) {
       nextPop = t + 0.7 + Math.random() * 0.9;
       const kind = Math.floor(Math.random() * SPRITES.length);
-      pops.push({ x: Math.random() < 0.5 ? 78 + Math.random() * 8 : 150 + Math.random() * 8, y: 88, age: 0, kind, color: [C.mint, C.cream, C.amber, C.cream][Math.floor(Math.random() * 4)] , drift: Math.random() * 6 });
+      pops.push({ x: Math.random() < 0.5 ? 78 + Math.random() * 8 : 150 + Math.random() * 8, y: 88, age: 0, kind, color: [C.cream, C.amber, C.cream, C.glow][Math.floor(Math.random() * 4)] , drift: Math.random() * 6 });
     }
     for (const p of pops) {
       p.age += dt;

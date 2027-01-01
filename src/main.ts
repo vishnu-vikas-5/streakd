@@ -141,6 +141,7 @@ function dueText(due: string) {
 
 function row(t: TaskView, i: number) {
   const el = h("div", {
+    style: `--i:${Math.min(i, 14)}`,
     class: `row ${t.priority}${t.boss ? " boss" : ""}${t.done ? " done" : ""}${t.blocked ? " blocked" : ""}${selected === t.id ? " selected" : ""}`,
     role: "listitem", "data-id": t.id, onclick: () => { selected = t.id; paintSelection(); },
   }, h("span", { class: "num", "aria-hidden": "true" }, i + 1));
@@ -177,6 +178,18 @@ function row(t: TaskView, i: number) {
   return el;
 }
 
+/** Deals the slips out one by one: at the start, and when the list is swapped. */
+let dealing = 0;
+function deal(intro = false) {
+  if (calm()) return;
+  app.classList.remove("deal");
+  void app.offsetWidth; // restarts the animation
+  app.classList.add("deal");
+  if (intro) app.classList.add("intro");
+  clearTimeout(dealing);
+  dealing = window.setTimeout(() => app.classList.remove("deal", "intro"), intro ? 2600 : 1500);
+}
+
 /** The developer appears once the list is short enough not to cover him. */
 function setStage() {
   stage.empty = !document.body.classList.contains("focusing") && (pane === "progress" || visible().length > 1);
@@ -203,7 +216,7 @@ function render() {
   const tags = [...new Set((tab === "open" ? view.tasks : view.done).flatMap((t) => t.tags))].sort();
   if (filter && !tags.includes(filter)) filter = null;
   const tabButton = (id: typeof tab, label: string) =>
-    h("button", { class: "filter", "aria-pressed": String(tab === id), onclick: () => { tab = id; filter = null; selected = null; render(); } }, label);
+    h("button", { class: "filter", "aria-pressed": String(tab === id), onclick: () => { tab = id; filter = null; selected = null; render(); deal(); } }, label);
   filters.replaceChildren(
     tabButton("open", `Open ${view.tasks.length}`), tabButton("done", `Done ${view.done.length}`), h("i", {}),
     ...tags.map((t) => h("button", { class: "filter tag", "aria-pressed": String(filter === t), onclick: () => setFilter(t) }, `#${t}`)),
@@ -237,6 +250,7 @@ function render() {
       h("div", { class: "line" }, h("h2", {}, "Achievements"), h("span", {}, `${got} of ${view.achievements.length}`)),
       h("ul", { class: "awards" }, ...view.achievements.map((a) => h("li", { class: a.unlocked ? "on" : "" }, h("b", {}, a.name), h("span", {}, a.how))))),
   );
+  [...side.children].forEach((el, i) => (el as HTMLElement).style.setProperty("--i", String(i)));
   const g = side.querySelector(".graph");
   if (g) g.scrollLeft = g.scrollWidth;
 
@@ -259,19 +273,31 @@ function graph() {
   const days = view.graph.slice((7 - first) % 7);
   const total = days.reduce((n, d) => n + d.tasks, 0);
   return h("div", { class: "graph", role: "img", "aria-label": `${plural(total, "task")} finished in the past year` },
-    ...days.map((d) => h("i", {
+    ...days.map((d, i) => h("i", {
+      style: `--col:${Math.floor(i / 7)}`,
       class: d.frozen ? "frozen" : `h${d.heat}`,
       title: `${new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${d.frozen ? "saved by a freeze" : `${plural(d.tasks, "task")}${d.minutes ? `, ${d.minutes} min focus` : ""}`}`,
     })));
 }
 
-function setFilter(t: string) { filter = filter === t ? null : t; render(); }
+function setFilter(t: string) { filter = filter === t ? null : t; render(); deal(); }
 function edit(t: TaskView) { editing = t.id; render(); }
 
+const leaving = new Set<number>();
 async function toggle(t: TaskView) {
-  const box = list.querySelector(`[data-id="${t.id}"] .check`)?.getBoundingClientRect();
+  if (leaving.has(t.id)) return;
+  const slip = list.querySelector<HTMLElement>(`[data-id="${t.id}"]`), check = slip?.querySelector(".check");
+  const box = check?.getBoundingClientRect();
   if (!t.done && box) burst(box.x + box.width / 2, box.y + box.height / 2, t.boss ? 110 : 34);
   const at = visible().findIndex((x) => x.id === t.id);
+  if (!t.done && slip && !calm()) {
+    // Tick, strike through, slide away; then the list closes up.
+    leaving.add(t.id);
+    check?.setAttribute("aria-checked", "true");
+    slip.classList.add("leaving");
+    await new Promise((r) => setTimeout(r, 680));
+    leaving.delete(t.id);
+  }
   if (await send({ type: "toggle", id: t.id })) {
     if (selected === t.id || selected === null) selected = visible()[Math.min(at, visible().length - 1)]?.id ?? null;
     paintSelection();
@@ -623,8 +649,10 @@ if (inApp) void import("@tauri-apps/api/event").then(({ listen }) => listen("qui
   quick.input.focus();
 }));
 
+stage.still = calm();
 void send({ type: "load" }).then((ok) => {
   if (!ok) return;
+  deal(true);
   if (timer) showTimer();
   else if (!isAndroid) quick.input.focus();
 });

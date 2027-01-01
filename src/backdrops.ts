@@ -15,7 +15,7 @@ export function rain(): Draw {
         return { x: i * 20 + 4, y: rnd(-h, h), v: near ? rnd(130, 210) : rnd(40, 90), len: near ? 16 : 11, near, seed: rnd(0, 999) | 0 };
       });
     }
-    ctx.fillStyle = "#110f22";
+    ctx.fillStyle = "#16231c";
     ctx.fillRect(0, 0, w, h);
     ctx.font = `${size}px "JetBrains Mono Variable", monospace`;
     for (const c of cols) {
@@ -27,7 +27,7 @@ export function rain(): Draw {
         if (y < -size || y > h + size) continue;
         const fade = (1 - i / c.len) ** 1.6;
         const flicker = i === 0 ? Math.floor(t * 9) : 0;
-        ctx.fillStyle = i === 0 ? `rgba(255,240,220,${c.near ? 0.95 : 0.4})` : `rgba(255,140,130,${fade * (c.near ? 0.75 : 0.34)})`;
+        ctx.fillStyle = i === 0 ? `rgba(255,240,220,${c.near ? 0.95 : 0.4})` : `rgba(240,189,79,${fade * (c.near ? 0.75 : 0.34)})`;
         ctx.fillText(glyphs[(c.seed + (row - i) * 7 + flicker + 7000) % glyphs.length]!, c.x, y);
       }
     }

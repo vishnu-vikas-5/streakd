@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Streakd", "width": 1120, "height": 760, "minWidth": 380, "minHeight": 520, "backgroundColor": "#15132a" }],
+    "windows": [{ "title": "Streakd", "width": 1120, "height": 760, "minWidth": 380, "minHeight": 520, "backgroundColor": "#22372d" }],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
