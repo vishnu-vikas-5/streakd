@@ -1,6 +1,6 @@
 name: Install commands
 on:
-  push: { branches: [main, install-command], paths: ["site/install.*", ".github/workflows/install.yml"] }
+  push: { branches: [main, install-command], paths: ["site/install.*", "site/index.html", ".github/workflows/install.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
 
@@ -17,6 +17,15 @@ jobs:
           test -s "$HOME/Library/Application Support/dev.streakd.todo/widget.json"
           cat site/install.sh | sh && sleep 6
           test "$(pgrep -f /Applications/Streakd.app/Contents/MacOS/streakd | wc -l)" -eq 1
+      - name: Block it as a browser download would, then use the page's unblock command
+        run: |
+          app=/Applications/Streakd.app; pkill -f $app/Contents/MacOS/streakd; sleep 2
+          find $app -exec xattr -w com.apple.quarantine "0081;00000000;Safari;" {} +
+          if spctl --assess --type execute $app; then echo "expected macOS to object"; exit 1; fi
+          eval "$(grep -oE 'xattr -dr [^<]+' site/index.html)"
+          if xattr -r $app | grep quarantine; then exit 1; fi
+          codesign --verify --deep --strict $app
+          open $app; sleep 8; pgrep -f $app/Contents/MacOS/streakd
   windows:
     runs-on: windows-latest
     strategy: { matrix: { shell: [powershell, pwsh] } } # the built-in one and the new one
@@ -32,3 +41,14 @@ jobs:
           Start-Sleep 12
           if (@(Get-Process streakd).Count -ne 1) { throw 'The update did not reopen Streakd' }
           if (Get-ChildItem $env:TEMP -Filter 'streakd-*') { throw 'It left files behind' }
+      - name: Block the download as a browser would, then use the page's unblock command
+        shell: pwsh
+        run: |
+          $f = "$HOME\Downloads\Streakd-windows-setup (1).exe"
+          New-Item -ItemType Directory -Force "$HOME\Downloads" | Out-Null
+          Invoke-WebRequest https://github.com/vishnu-vikas-5/streakd/releases/latest/download/Streakd-windows-setup.exe -OutFile $f
+          Set-Content $f -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+          $command = [regex]::Match((Get-Content site/index.html -Raw), 'Unblock-File [^<]+').Value
+          "$command"
+          powershell -NoProfile -Command $command
+          if (Get-Item $f -Stream Zone.Identifier -ErrorAction SilentlyContinue) { throw 'It is still blocked' }

@@ -24,6 +24,16 @@ curl -fsSL https://streakd-wheat.vercel.app/install.sh | sh   # Mac, in Terminal
 irm https://streakd-wheat.vercel.app/install.ps1 | iex        # Windows, in PowerShell
 ```
 
+If you downloaded it and your system blocks it, unblock just Streakd:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Streakd.app      # Mac
+```
+
+```powershell
+Unblock-File "$HOME\Downloads\Streakd-windows-setup*.exe"     # Windows, before you run it
+```
+
 ## Keys
 
 | Key | Does |
