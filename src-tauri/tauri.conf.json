@@ -57,7 +57,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "SET_AT_FIRST_RELEASE",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ0Q0UwQkZBRUYwOUYzQTEKUldTaDh3bnYrZ3ZPMUw5L0RubWFLUkNGVGliWmpYWmc2Z3hTZ2xBWis2SjhhTHlrcDk1a3Z3MmUK",
       "endpoints": [
         "https://github.com/vishnu-vikas-5/streakd/releases/latest/download/latest.json"
       ],
