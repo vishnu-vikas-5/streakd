@@ -2,11 +2,13 @@ name: Install commands
 on:
   push: { branches: [main, install-command], paths: ["site/install.*", "site/index.html", ".github/workflows/install.yml"] }
   workflow_dispatch:
+concurrency: { group: "install-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 
 jobs:
   mac:
     runs-on: macos-15
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Install, then run it again as an update
@@ -28,6 +30,7 @@ jobs:
           open $app; sleep 8; pgrep -f $app/Contents/MacOS/streakd
   windows:
     runs-on: windows-latest
+    timeout-minutes: 8
     strategy: { matrix: { shell: [powershell, pwsh] } } # the built-in one and the new one
     steps:
       - uses: actions/checkout@v4

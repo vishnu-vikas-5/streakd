@@ -25,7 +25,10 @@
     if (-not $want -or $want -ne $got) { throw 'The download is damaged. Please try again.' }
     Write-Host 'Installing...'
     # /P shows only a progress bar; /R opens Streakd afterwards.
-    $setup = Start-Process "$tmp\$file" -ArgumentList '/P', '/R' -Wait -PassThru
+    # Not -Wait: that would also wait for Streakd itself to be closed.
+    $setup = Start-Process "$tmp\$file" -ArgumentList '/P', '/R' -PassThru
+    $null = $setup.Handle # without this, Windows PowerShell loses the exit code
+    $setup.WaitForExit()
     if ($setup.ExitCode -ne 0) { throw "The installer stopped (code $($setup.ExitCode))." }
     Write-Host 'Streakd is installed.'
   } finally {
