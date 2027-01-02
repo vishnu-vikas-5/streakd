@@ -12,6 +12,18 @@ A to-do and focus app for developers, on Mac, Windows and Android. The engine is
 
 Everything stays on your device. There is no account and no tracking. The app asks GitHub now and then whether there is a newer version.
 
+## Install
+
+Download it from [the website](https://streakd-wheat.vercel.app), or use one command, which also updates:
+
+```sh
+curl -fsSL https://streakd-wheat.vercel.app/install.sh | sh   # Mac, in Terminal
+```
+
+```powershell
+irm https://streakd-wheat.vercel.app/install.ps1 | iex        # Windows, in PowerShell
+```
+
 ## Keys
 
 | Key | Does |

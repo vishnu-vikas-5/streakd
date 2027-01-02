@@ -113,3 +113,15 @@ async function load() {
   setTimeout(() => root.classList.remove("opening"), 600);
 }
 load();
+
+for (const button of document.querySelectorAll(".cmd button")) button.addEventListener("click", async () => {
+  const code = button.previousElementSibling;
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    button.textContent = "Copied";
+  } catch {
+    getSelection().selectAllChildren(code); // ready for Cmd or Ctrl C
+    button.textContent = "Selected";
+  }
+  setTimeout(() => { button.textContent = "Copy"; }, 2000);
+});
