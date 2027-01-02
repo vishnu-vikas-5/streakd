@@ -14,6 +14,8 @@ codesign --force --sign - "$app/Contents/Frameworks/libStreakdBridge.dylib"
 codesign --force --sign - --entitlements "$root/widget/Widget.entitlements" "$app/Contents/PlugIns/StreakdWidget.appex"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
+# What the app downloads when it updates itself.
+COPYFILE_DISABLE=1 tar -czf "$(dirname "$dmg")/Streakd-mac-update.tar.gz" -C "$(dirname "$app_path")" "$(basename "$app_path")"
 rm -f "$dmg"
 if command -v dmgbuild > /dev/null; then
   (cd "$root" && dmgbuild -s scripts/dmg-settings.py -D app="$app_path" Streakd "$dmg_path")

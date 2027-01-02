@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: shot-mac, path: out/mac.png }
       - uses: actions/upload-artifact@v4
-        with: { name: app-mac, path: out/Streakd-mac.dmg, if-no-files-found: error }
+        with: { name: app-mac, path: "out/Streakd-mac*", if-no-files-found: error }
 
   windows:
     runs-on: windows-latest
@@ -149,8 +149,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
       - uses: actions/download-artifact@v4
         with: { pattern: app-*, path: out, merge-multiple: true }
+      - name: Sign the updates, so installed apps will accept them
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATE_KEY_PASSWORD }}
+        run: |
+          for f in Streakd-mac-update.tar.gz Streakd-windows-setup.exe; do npx tauri signer sign "out/$f"; done
+          node scripts/update-manifest.mjs out
+          rm out/*.sig
       - run: cd out && sha256sum Streakd-* | tee SHA256SUMS.txt
       - env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Streakd $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Streakd $GITHUB_REF_NAME" --notes-file notes.md

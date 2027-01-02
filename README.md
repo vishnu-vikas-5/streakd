@@ -10,7 +10,7 @@ A to-do and focus app for developers, on Mac, Windows and Android. The engine is
 - **Welcome tour:** a one-minute, hands-on introduction the first time you open it
 - **Mac widget:** your streak, graph and next tasks
 
-Everything stays on your device. There is no account and no tracking.
+Everything stays on your device. There is no account and no tracking. The app asks GitHub now and then whether there is a newer version.
 
 ## Keys
 
@@ -43,4 +43,4 @@ To work on the interface in a browser, run `cargo run -p streakd-core --example 
 | `widget` | The Mac widget (SwiftUI) |
 | `site` | The download page (`npm run site` refreshes its copy of the night scene) |
 
-Push a tag such as `v1.0.1` to build and release all three apps. MIT licensed.
+To release: change the version in `package.json`, `core`, `src-tauri` (two files) and `widget/Info.plist`, describe it in `CHANGELOG.md`, then push a tag such as `v1.2.0`. Installed apps offer the update by themselves. MIT licensed.

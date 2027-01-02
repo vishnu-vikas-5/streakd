@@ -2,6 +2,7 @@ use std::sync::Mutex;
 use streakd_core::{tokens, Command, Engine, Token, View};
 use tauri::{Manager, State};
 
+mod update;
 #[cfg(target_os = "macos")]
 mod widget;
 
@@ -61,12 +62,23 @@ pub fn run() {
     }
     builder = builder
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![dispatch, highlight])
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            dispatch,
+            highlight,
+            update::check_update,
+            update::install_update,
+            update::open_download
+        ])
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("streakd.json");
             app.manage(Shared(Mutex::new(Engine::open(path)?)));
             #[cfg(desktop)]
-            add_shortcut(app.handle());
+            {
+                app.manage(update::Pending::default());
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+                add_shortcut(app.handle());
+            }
             Ok(())
         });
     // On a Mac, closing the window keeps the app in the Dock.

@@ -295,3 +295,10 @@ h2 { font-size: 16px; letter-spacing: -.01em; } .dialog > h2 { font-size: 21px; 
 .when-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 14px; } .when-detail .wide, .when-detail > .choices { grid-column: 1 / -1; }
 /* The main button stays in sight when a dialog is taller than the window. */
 .dialog > .big { position: sticky; bottom: 0; box-shadow: 0 0 0 8px #fbf4e4; }
+
+/* Update notice */
+.notice { display: flex; gap: 18px; align-items: flex-start; justify-content: space-between; padding: 16px 18px; margin-bottom: 12px; background: #f4cf73; border-radius: 6px; box-shadow: 0 3px 0 #d3bd94; animation: deal .5s cubic-bezier(.2, .8, .3, 1) both; }
+.notice[hidden], .notice [hidden] { display: none; } .notice > div:first-child { flex: 1; min-width: 0; }
+.notice h2 { font-size: 18px; } .notice ul { padding-left: 18px; margin: 6px 0 8px; font-size: 14.5px; max-height: 26vh; overflow-y: auto; } .notice p { color: #5a473a; } .notice .bar { margin: 8px 0 0; background: #e0b755; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; } .notice .primary:disabled { opacity: .5; } .notice .text { color: #8f2f1d; }
+@media (max-width: 560px) { .notice { flex-direction: column; gap: 12px; } }

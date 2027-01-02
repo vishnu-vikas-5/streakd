@@ -1,12 +1,12 @@
 {
   "name": "streakd",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test src/timer.test.ts",
+    "test": "node --test src/timer.test.ts src/update.test.ts",
     "site": "node scripts/site.mjs",
     "tauri": "tauri"
   },

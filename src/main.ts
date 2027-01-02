@@ -10,6 +10,7 @@ import { pace, scenes, setScene } from "./scenes";
 import { chime, play, setVolume, sounds } from "./sound";
 import * as T from "./timer";
 import { startTour } from "./tour";
+import * as U from "./update";
 import { split, whenPicker } from "./when";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -107,6 +108,7 @@ function smartInput(o: { value?: string; label: string; placeholder?: string; id
 // ---- main screen ----
 
 const list = h("div", { class: "list", role: "list" });
+const notice = h("section", { class: "notice", "aria-label": "Update", hidden: true });
 const head = h("header");
 const filters = h("div", { class: "filters" });
 const side = h("aside", { class: "side", "aria-label": "Progress" });
@@ -158,7 +160,7 @@ quick.input.addEventListener("keydown", (e) => {
 });
 app.append(
   head,
-  h("main", {}, h("div", { class: "quick" }, h("span", { class: "prompt", "aria-hidden": "true" }, "+"), quick.root, loopButton, whenButton), hints, filters, list),
+  h("main", {}, notice, h("div", { class: "quick" }, h("span", { class: "prompt", "aria-hidden": "true" }, "+"), quick.root, loopButton, whenButton), hints, filters, list),
   side, nav,
 );
 
@@ -493,6 +495,7 @@ function palette() {
     { label: "Show done tasks", run: () => { tab = "done"; pane = "tasks"; render(); } },
     { label: "New loop", keys: "l", run: () => void editLoop(null) },
     ...(view.routines.length ? [{ label: "Show loops", run: () => { tab = "loops"; pane = "tasks"; render(); } }] : []),
+    ...(inApp ? [{ label: "Check for updates", run: () => void lookForUpdate(true) }] : []),
     { label: "Take the tour again", run: tour },
     ...(t ? taskItems(t).map((i) => ({ ...i, label: `${i.label}: ${t.title}` })) : []),
     ...Object.entries(scenes).map(([scene, s]) => ({ label: `Background: ${s.name}`, run: () => set({ scene }) })),
@@ -735,6 +738,55 @@ function tour() {
   });
 }
 
+// ---- updates ----
+
+let offered = ""; // the version last shown, so "Later" means later
+let updating = false;
+
+/** Looks for a new version. Quiet unless there is one, or unless you asked. */
+async function lookForUpdate(asked = false) {
+  if (updating) return;
+  try {
+    const found = await U.check();
+    if (found && (asked || found.version !== offered)) offer(found);
+    else if (asked) toast(found ? "The update is waiting above your list" : "You have the newest Streakd");
+  } catch {
+    if (asked) toast("Could not check for updates. Are you online?", { bad: true });
+  }
+}
+
+function offer(u: U.Available) {
+  offered = u.version;
+  const later = h("button", { class: "text", onclick: () => { notice.hidden = true; } }, "Later");
+  const go = h("button", { class: "primary", onclick: () => void (isAndroid ? download() : apply()) }, isAndroid ? "Download" : "Update");
+  const says = h("p", { role: "status" }, isAndroid ? "Android will ask you to confirm the install. Your tasks stay." : "Streakd will restart. Your tasks, streak and loops stay.");
+  const bar = h("i", { style: "transform:scaleX(0)" }), meter = h("div", { class: "bar", hidden: true }, bar);
+  const download = async () => { await U.openDownload().catch(() => toast("Could not open the download", { bad: true })); };
+  const apply = async () => {
+    if (timer) return toast("Finish your focus session first");
+    updating = true;
+    go.disabled = later.hidden = true;
+    meter.hidden = false;
+    says.textContent = "Downloading";
+    try {
+      await U.install((percent) => {
+        bar.style.transform = `scaleX(${percent / 100})`;
+        says.textContent = percent < 100 ? `Downloading, ${percent}%` : "Installing. Streakd will reopen in a moment.";
+      });
+    } catch (e) {
+      console.error("update failed", e);
+      updating = go.disabled = later.hidden = false;
+      meter.hidden = true;
+      says.textContent = "That didn't work, and nothing was changed. Try again, or download it from the website.";
+      if (!notice.querySelector(".site")) go.after(h("button", { class: "ghost site", onclick: () => void download() }, "Open website"));
+    }
+  };
+  notice.replaceChildren(
+    h("div", {}, h("h2", {}, `Streakd ${u.version} is here`), u.notes.length > 0 && h("ul", {}, ...u.notes.map((n) => h("li", {}, n))), says, meter),
+    h("div", { class: "notice-actions" }, go, later));
+  notice.hidden = false;
+}
+
 // ---- keyboard ----
 
 addEventListener("keydown", (e) => {
@@ -798,3 +850,5 @@ void send({ type: "load" }).then((ok) => {
   else if (fresh) tour();
   else if (!isAndroid) quick.input.focus();
 });
+setTimeout(() => void lookForUpdate(), 4000);
+setInterval(() => void lookForUpdate(), 6 * 3600_000);
