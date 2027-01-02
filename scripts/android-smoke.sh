@@ -6,7 +6,9 @@ adb install out/Streakd-android.apk
 adb logcat -c
 adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 > /dev/null
 sleep 15
-adb exec-out screencap -p > out/android-1.png
+adb exec-out screencap -p > out/android-1.png # the welcome tour
+adb shell input keyevent BACK # skips it
+sleep 3
 size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*} h=${size#*x}
 adb shell input tap $((w / 2)) $((h * 17 / 100))
 sleep 2

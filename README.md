@@ -6,6 +6,7 @@ A to-do and focus app for developers, on Mac, Windows and Android. The engine is
 - **Focus mode:** a timer over a little pixel developer on the night shift, code rain, a starfield, aurora or synthwave, with rain or brown noise
 - **Streaks:** with freezes you earn, a contribution graph, XP, a daily boss task and achievements
 - **Standup:** yesterday, today and blockers, ready to paste
+- **Welcome tour:** a one-minute, hands-on introduction the first time you open it
 - **Mac widget:** your streak, graph and next tasks
 
 Everything stays on your device. There is no account and no tracking.

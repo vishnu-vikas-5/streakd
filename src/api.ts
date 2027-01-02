@@ -6,7 +6,7 @@ export interface Task {
   due: string | null; blocked: boolean; created: string; done: string | null;
 }
 export interface TaskView extends Task { boss: boolean; quick: string }
-export interface Settings { focusMinutes: number; breakMinutes: number; scene: string; sound: string; volume: number }
+export interface Settings { focusMinutes: number; breakMinutes: number; scene: string; sound: string; volume: number; onboarded: boolean }
 export interface Reward {
   xp: number; boss: boolean; levelUp: string | null; streakUp: boolean; freezeEarned: boolean; achievements: string[];
 }

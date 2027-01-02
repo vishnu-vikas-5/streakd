@@ -243,3 +243,17 @@ fn widget_file_matches_the_list() {
     assert_eq!(w["tasks"][0]["title"], "hello");
     assert_eq!(w["heat"].as_array().unwrap().len(), 140);
 }
+
+#[test]
+fn data_from_before_the_tour_still_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("streakd.json");
+    std::fs::write(&path, r#"{"nextId":1,"tasks":[],"events":[],"settings":{"focusMinutes":50,"scene":"synth"}}"#)
+        .unwrap();
+    let mut e = Engine::open(&path).unwrap();
+    let mut settings = e.dispatch(Command::Load, at(FRI)).unwrap().settings;
+    assert_eq!((settings.focus_minutes, settings.scene.as_str(), settings.onboarded), (50, "synth", false));
+    settings.onboarded = true;
+    e.dispatch(Command::Settings { settings }, at(FRI)).unwrap();
+    assert!(Engine::open(&path).unwrap().dispatch(Command::Load, at(FRI)).unwrap().settings.onboarded);
+}

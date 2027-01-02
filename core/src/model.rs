@@ -59,11 +59,20 @@ pub struct Settings {
     pub scene: String,
     pub sound: String,
     pub volume: f32,
+    /// The welcome tour was finished or skipped.
+    pub onboarded: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { focus_minutes: 25, break_minutes: 5, scene: "night".into(), sound: "off".into(), volume: 0.5 }
+        Self {
+            focus_minutes: 25,
+            break_minutes: 5,
+            scene: "night".into(),
+            sound: "off".into(),
+            volume: 0.5,
+            onboarded: false,
+        }
     }
 }
 

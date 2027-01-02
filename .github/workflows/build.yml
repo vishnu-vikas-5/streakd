@@ -35,6 +35,10 @@ jobs:
       - run: npm ci
       - run: scripts/build-widget.sh
       - run: npx tauri build --target universal-apple-darwin --bundles app
+      - name: Get dmgbuild for the designed install window
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmg" && "$RUNNER_TEMP/dmg/bin/pip" -q install dmgbuild==2.0.0
+          echo "$RUNNER_TEMP/dmg/bin" >> "$GITHUB_PATH"
       - run: scripts/package-mac.sh target/universal-apple-darwin/release/bundle/macos/Streakd.app out/Streakd-mac.dmg
       - name: Launch from the dmg
         run: |
@@ -43,6 +47,13 @@ jobs:
           pgrep -f /tmp/Streakd.app/Contents/MacOS
           test -s "$HOME/Library/Application Support/dev.streakd.todo/widget.json"
           lipo -info /tmp/Streakd.app/Contents/MacOS/streakd /tmp/Streakd.app/Contents/PlugIns/StreakdWidget.appex/Contents/MacOS/StreakdWidget
+      - name: Take a picture of the install window
+        continue-on-error: true
+        run: |
+          hdiutil detach -quiet /tmp/dmg; pkill -f /tmp/Streakd.app || true
+          open out/Streakd-mac.dmg && sleep 8 && screencapture -x out/mac.png
+      - uses: actions/upload-artifact@v4
+        with: { name: shot-mac, path: out/mac.png }
       - uses: actions/upload-artifact@v4
         with: { name: app-mac, path: out/Streakd-mac.dmg, if-no-files-found: error }
 
@@ -56,26 +67,14 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx tauri build --bundles nsis
-      - name: Install, launch and take a picture
+      - name: Click through the setup wizard, then check the app
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item (Get-ChildItem target/release/bundle/nsis/*.exe)[0] out/Streakd-windows-setup.exe
-          Start-Process out/Streakd-windows-setup.exe -ArgumentList '/S' -Wait
-          $exe = Join-Path $env:LOCALAPPDATA 'Streakd\streakd.exe'
-          $p = Start-Process $exe -PassThru
-          Start-Sleep 15
-          if ($p.HasExited) { throw "Streakd exited with $($p.ExitCode)" }
-          if (-not (Test-Path "$env:APPDATA\dev.streakd.todo\widget.json")) { throw 'The interface never reached the engine' }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save("$pwd\out\windows.png")
+        run: scripts/windows-wizard.ps1
       - uses: actions/upload-artifact@v4
         with: { name: app-windows, path: out/Streakd-windows-setup.exe, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
-        with: { name: shot-windows, path: out/windows.png }
+        if: always()
+        with: { name: shot-windows, path: out/windows*.png }
 
   android:
     runs-on: ubuntu-latest

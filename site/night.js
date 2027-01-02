@@ -23,7 +23,9 @@ const SPRITES = [
 /** When the list covers the middle of the screen, leave just the skyline behind it. */
 export const stage = { empty: false, still: false };
 
-export function night() {
+/** `items` says how much of the desk to show: 1 laptop, 2 headphones, 3 cat, 4 mug,
+ *  5 plant, 6 books. Without it, everything arrives on its own. */
+export function night(options                          ) {
   const [canvas, backdrop, skyline] = [0, 0, 0].map(() => document.createElement("canvas"))                                                             ;
   for (const c of [canvas, backdrop, skyline]) { c.width = W; c.height = H; }
   const art = canvas.getContext("2d") , sky = backdrop.getContext("2d") ;
@@ -113,7 +115,7 @@ export function night() {
     px(C.line, x + 2, y - 2, 1, 2);
   }
 
-  function developer(t        , typing         ) {
+  function developer(t        , typing         , age        ) {
     const cx = 120;
     const beat = Math.sin(t * 5.2) > 0.1 ? 1 : 0; // nodding along to the music
     const lean = Math.sin(t * 0.35) > 0.72 ? 1 : 0;
@@ -172,16 +174,18 @@ export function night() {
     px(C.skinLow, x - 1, y + 7, 2);
     px(C.hair, x - 2, y + 11, 4);
     if (!typing) px(C.hair, x - 3, y + 10);
-    // Headphones.
-    blob(C.red, x, y - 1, 26, 25, -25, -23);
-    for (const [dy, dx] of [[-25, 7], [-24, 9], [-23, 11], [-22, 12], [-21, 14], [-19, 17], [-17, 20], [-14, 23], [-10, 25]]         ) for (const s of [-1, 1]) px(C.red, x + s * dx - (s > 0 ? 1 : 2), y + dy, 3, 4);
-    for (const s of [-1, 1]) {
-      const ex = s < 0 ? x - 29 : x + 21;
-      px(C.line, ex, y - 7, 8, 17);
-      px(C.red, ex + 1, y - 6, 6, 15);
-      px(C.redDark, s < 0 ? ex + 5 : ex + 1, y - 6, 2, 15);
-      px(C.cream, s < 0 ? ex + 2 : ex + 5, y - 4, 1, 4);
-    }
+    const headphones = since(2, age, 0);
+    if (headphones > 0) shifted((enter(headphones, 0, 0.5) - 1) * 46, () => {
+      blob(C.red, x, y - 1, 26, 25, -25, -23);
+      for (const [dy, dx] of [[-25, 7], [-24, 9], [-23, 11], [-22, 12], [-21, 14], [-19, 17], [-17, 20], [-14, 23], [-10, 25]]         ) for (const s of [-1, 1]) px(C.red, x + s * dx - (s > 0 ? 1 : 2), y + dy, 3, 4);
+      for (const s of [-1, 1]) {
+        const ex = s < 0 ? x - 29 : x + 21;
+        px(C.line, ex, y - 7, 8, 17);
+        px(C.red, ex + 1, y - 6, 6, 15);
+        px(C.redDark, s < 0 ? ex + 5 : ex + 1, y - 6, 2, 15);
+        px(C.cream, s < 0 ? ex + 2 : ex + 5, y - 4, 1, 4);
+      }
+    });
     // Drawstrings.
     px(C.cream, x - 6, y + 20, 1, 5);
     px(C.cream, x + 5, y + 20, 1, 4);
@@ -211,10 +215,13 @@ export function night() {
   }
 
   function props(t        , age        ) {
-    const drop = (delay        , draw            ) => { if (age > delay) shifted((enter(age, delay, 0.45) - 1) * 40, draw); };
-    drop(1.75, () => mug(t));
-    drop(1.9, () => plant(t));
-    drop(2.05, books);
+    const drop = (item        , delay        , draw            ) => {
+      const k = since(item, age, delay);
+      if (k > 0) shifted((enter(k, 0, 0.45) - 1) * 40, draw);
+    };
+    drop(4, 1.75, () => mug(t));
+    drop(5, 1.9, () => plant(t));
+    drop(6, 2.05, books);
   }
 
   function mug(t        ) {
@@ -261,6 +268,15 @@ export function night() {
     const k = Math.min(1, Math.max(0, (age - delay) / time)) - 1;
     return 1 + 2.2 * k ** 3 + 1.2 * k ** 2;
   };
+  const arrived                         = {};
+  let clock = 0;
+  /** Seconds since an item showed up, or a negative number if it hasn't yet. */
+  const since = (item        , age        , delay        ) => {
+    if (!options) return age - delay;
+    if (options.items() < item) { delete arrived[item]; return -1; }
+    arrived[item] ??= clock;
+    return stage.still ? 99 : clock - arrived[item]  + 0.001;
+  };
   const shifted = (dy        , draw            ) => {
     art.save();
     art.translate(0, Math.round(dy));
@@ -269,7 +285,9 @@ export function night() {
   };
 
   function compose(t        , dt        ) {
-    if (stage.empty) born = -1;
+    clock = t;
+    const empty = stage.empty && !options;
+    if (empty) born = -1;
     else if (born < 0) born = t;
     const age = stage.still ? 99 : t - born;
     art.drawImage(backdrop, 0, 0);
@@ -277,7 +295,7 @@ export function night() {
       const k = Math.sin(t * 1.3 + s.p);
       if (k > -0.7) px(s.big && k > 0.2 ? C.amber : C.star, s.x, s.y, s.big ? 2 : 1, s.big ? 2 : 1);
     }
-    if (!stage.empty) shifted((1 - enter(age, 0, 1.5)) * 70, () => {
+    if (!empty) shifted((1 - enter(age, 0, 1.5)) * 70, () => {
       blob(C.sun, 120, 82, 43, 43);
       for (let y = 18; y < 43; y += 5) blob(C.sunLow, 120, 82, 43, 43, y, y + 1);
     });
@@ -288,24 +306,25 @@ export function night() {
     art.globalAlpha = 1;
     for (const [x, y, v, w] of clouds) {
       const at = ((x + t * v) % (W + 40)) - 40;
-      cloud(at, y, w, !stage.empty && Math.hypot(at + w / 2 - 120, y - 82) < 46 ? C.cloud : C.mist);
+      cloud(at, y, w, !empty && Math.hypot(at + w / 2 - 120, y - 82) < 46 ? C.cloud : C.mist);
     }
 
-    if (stage.empty) return;
+    if (empty) return;
     const typing = Math.sin(t * 0.7) + Math.sin(t * 1.9) * 0.6 > -0.5;
     px(C.line, 0, DESK - 1, W, 1);
-    if (age > 0.5) shifted((1 - enter(age, 0.5, 0.8)) * 80, () => developer(t, typing));
+    if (age > 0.5) shifted((1 - enter(age, 0.5, 0.8)) * 80, () => developer(t, typing, age));
     px(C.deskTop, 0, DESK, W, 2);
     px(C.desk, 0, DESK + 2, W, 7);
     px(C.deskLow, 0, DESK + 9, W, H);
     for (const [x, y, w] of [[8, 4, 30], [60, 6, 24], [150, 4, 36], [204, 7, 28], [104, 7, 22]]         ) px(C.deskLine, x, DESK + y, w, 1);
     px(C.deskLine, 90, DESK + 2, 60, 2);
-    if (age > 1.1) shifted((enter(age, 1.1, 0.45) - 1) * 40, () => laptop(t, typing && age > 2));
-    if (age > 1.5) shifted((enter(age, 1.5, 0.5) - 1) * 50, () => cat(t));
+    const open = since(1, age, 1.1), pet = since(3, age, 1.5);
+    if (open > 0) shifted((enter(open, 0, 0.45) - 1) * 40, () => laptop(t, typing && open > 0.9));
+    if (pet > 0) shifted((enter(pet, 0, 0.5) - 1) * 50, () => cat(t));
     props(t, age);
 
     // Little bits of code pop up as he types.
-    if (typing && age > 2.4 && t > nextPop) {
+    if (typing && open > 1.3 && t > nextPop) {
       nextPop = t + 0.7 + Math.random() * 0.9;
       const kind = Math.floor(Math.random() * SPRITES.length);
       pops.push({ x: Math.random() < 0.5 ? 78 + Math.random() * 8 : 150 + Math.random() * 8, y: 88, age: 0, kind, color: [C.cream, C.amber, C.blue, C.cream][Math.floor(Math.random() * 4)] , drift: Math.random() * 6 });

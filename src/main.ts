@@ -9,6 +9,7 @@ import { stage } from "./night";
 import { pace, scenes, setScene } from "./scenes";
 import { chime, play, setVolume, sounds } from "./sound";
 import * as T from "./timer";
+import { startTour } from "./tour";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const overlay = document.querySelector<HTMLElement>("#overlay")!;
@@ -190,9 +191,10 @@ function deal(intro = false) {
   dealing = window.setTimeout(() => app.classList.remove("deal", "intro"), intro ? 2600 : 1500);
 }
 
+let touring = false;
 /** The developer appears once the list is short enough not to cover him. */
 function setStage() {
-  stage.empty = !document.body.classList.contains("focusing") && (pane === "progress" || visible().length > 1);
+  stage.empty = touring || !document.body.classList.contains("focusing") && (pane === "progress" || visible().length > 1);
 }
 
 function paintSelection() {
@@ -322,18 +324,19 @@ async function copyStandup() {
 // ---- overlays ----
 
 let closeOverlay: (() => void) | null = null;
-/** Opens a dialog. The system back gesture closes it, as does Escape. */
+/** Opens a dialog. The system back gesture closes it, as does Escape.
+ *  One history entry serves every dialog and stays put when they close: stepping
+ *  back in code happens late, and would shut whatever opened in the meantime. */
 function open(el: HTMLElement, onclose?: () => void) {
   closeOverlay?.();
   const from = document.activeElement as HTMLElement | null;
   overlay.replaceChildren(el);
   app.inert = true;
-  history.pushState("overlay", "");
+  if (history.state !== "overlay") history.pushState("overlay", "");
   closeOverlay = () => {
     closeOverlay = null;
     overlay.replaceChildren();
     app.inert = false;
-    if (history.state === "overlay") history.back();
     from?.focus?.({ preventScroll: true });
     onclose?.();
   };
@@ -387,6 +390,7 @@ function menu(title: string, all: Item[], search: boolean) {
 const taskMenu = (t: TaskView) => menu(t.title, taskItems(t), false);
 
 function palette() {
+  if (touring) return;
   const t = [...view.tasks, ...view.done].find((x) => x.id === selected);
   const set = (patch: Partial<Settings>) => void send({ type: "settings", settings: { ...view.settings, ...patch } });
   menu("Commands", [
@@ -395,6 +399,7 @@ function palette() {
     { label: "Copy standup", keys: "s", run: () => void copyStandup() },
     { label: "Show open tasks", run: () => { tab = "open"; pane = "tasks"; render(); } },
     { label: "Show done tasks", run: () => { tab = "done"; pane = "tasks"; render(); } },
+    { label: "Take the tour again", run: tour },
     ...(t ? taskItems(t).map((i) => ({ ...i, label: `${i.label}: ${t.title}` })) : []),
     ...Object.entries(scenes).map(([scene, s]) => ({ label: `Background: ${s.name}`, run: () => set({ scene }) })),
   ], true);
@@ -599,6 +604,43 @@ async function leaveFullscreen() {
   if (await w.isFullscreen()) await w.setFullscreen(false);
 }
 
+// ---- welcome tour ----
+
+function tour() {
+  if (timer) return toast("Finish your focus session first");
+  touring = true;
+  setStage();
+  startTour({
+    view: () => view,
+    scenes: Object.entries(scenes).map(([id, x]) => [id, x.name]),
+    sounds: Object.entries(sounds),
+    platform: isAndroid ? "android" : isMac ? "mac" : "windows",
+    choices,
+    input: smartInput,
+    preview: setScene,
+    play: (sound) => play(sound, sound === "off" ? 0 : view.settings.volume),
+    save: (patch) => send({ type: "settings", settings: { ...view.settings, ...patch } }),
+    add: async (text) => (await send({ type: "add", text })) !== null,
+    remind: async () => {
+      await askToNotify();
+      await notify("Reminders are on", "You'll hear from Streakd when a session ends.");
+      return "Done. If your system asked, choose Allow. You can change this later in your system's notification settings.";
+    },
+    burst: (el, count) => { const b = el.getBoundingClientRect(); burst(b.x + b.width / 2, b.y + b.height / 2, count); },
+    open: (el, closed) => { open(el, closed); return () => closeOverlay?.(); },
+    done: (finished) => {
+      touring = false;
+      tab = "open";
+      pane = "tasks";
+      render();
+      deal(true);
+      if (finished) burst(innerWidth / 2, innerHeight / 2, 90);
+      else toast("You can take the tour any time from Commands");
+      if (!isAndroid) quick.input.focus();
+    },
+  });
+}
+
 // ---- keyboard ----
 
 addEventListener("keydown", (e) => {
@@ -643,7 +685,7 @@ setInterval(() => {
 }, 1000);
 
 if (inApp) void import("@tauri-apps/api/event").then(({ listen }) => listen("quick-add", () => {
-  if (document.body.classList.contains("focusing")) return;
+  if (touring || document.body.classList.contains("focusing")) return;
   closeOverlay?.();
   pane = "tasks";
   render();
@@ -654,6 +696,9 @@ stage.still = calm();
 void send({ type: "load" }).then((ok) => {
   if (!ok) return;
   deal(true);
+  // Only for newcomers: anyone with tasks or history already knows their way around.
+  const fresh = !view.settings.onboarded && !view.tasks.length && !view.done.length && !view.stats.xp;
   if (timer) showTimer();
+  else if (fresh) tour();
   else if (!isAndroid) quick.input.focus();
 });
