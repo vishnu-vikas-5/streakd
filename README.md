@@ -3,6 +3,7 @@
 A to-do and focus app for developers, on Mac, Windows and Android. The engine is Rust; the app is about 4 MB.
 
 - **Quick add:** `fix login bug #api !high tomorrow`
+- **Loops:** tasks that come back by themselves: `$daily`, `$weekdays`, `$repeat(monday,tuesday)`, `$repeat(10)` (every 10 days) or `$repeat(15th)`, typed or picked
 - **Focus mode:** a timer over a little pixel developer on the night shift, code rain, a starfield, aurora or synthwave, with rain or brown noise
 - **Streaks:** with freezes you earn, a contribution graph, XP, a daily boss task and achievements
 - **Standup:** yesterday, today and blockers, ready to paste
@@ -20,6 +21,7 @@ Everything stays on your device. There is no account and no tracking.
 | `n` | Add a task |
 | `j` `k` | Move through the list |
 | `x` `e` `b` `w` | Done, edit, make boss, mark blocked |
+| `d` `l` | Set a date, new loop |
 | `f` `s` | Focus, copy standup |
 
 ## Develop

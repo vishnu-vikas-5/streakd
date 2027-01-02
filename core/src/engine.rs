@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 const DONE_SHOWN: usize = 200;
+/// The most tasks one loop adds at once after the app was closed for a while.
+const CATCH_UP: usize = 7;
 const MAX_TITLE: usize = 500;
 const MAX_SESSION: u32 = 240;
 
@@ -30,6 +32,18 @@ pub enum Command {
     },
     Block {
         id: u64,
+    },
+    EditRoutine {
+        id: u64,
+        text: String,
+    },
+    /// The routine stops coming back. What it already added stays on the list.
+    StopRoutine {
+        id: u64,
+    },
+    /// Undoes a stop.
+    RestoreRoutine {
+        routine: Routine,
     },
     Boss {
         id: u64,
@@ -88,14 +102,21 @@ impl Engine {
 
     pub fn dispatch(&mut self, command: Command, now: NaiveDateTime) -> Result<View, String> {
         let before = self.view(now);
-        let changes = !matches!(command, Command::Load);
-        let previous = changes.then(|| self.state.clone());
-        self.apply(command, now)?;
-        if let Some(previous) = previous {
+        let previous = self.state.clone();
+        let looking = matches!(command, Command::Load);
+        if let Err(e) = self.apply(command, now) {
+            self.state = previous;
+            return Err(e);
+        }
+        self.add_due_routines(now);
+        if self.state != previous {
             let json = serde_json::to_vec_pretty(&self.state).map_err(|e| e.to_string())?;
             if let Err(e) = store::write_atomic(&self.path, &json) {
                 self.state = previous;
-                return Err(format!("Could not save your change: {e}"));
+                // Opening the list should work even when the disk is full.
+                if !looking {
+                    return Err(format!("Could not save your change: {e}"));
+                }
             }
         }
         let mut view = self.view(now);
@@ -108,6 +129,46 @@ impl Engine {
         self.state.tasks.iter_mut().find(|t| t.id == id).ok_or_else(|| "That task no longer exists.".into())
     }
 
+    fn routine(&mut self, id: u64) -> Result<&mut Routine, String> {
+        self.state.routines.iter_mut().find(|r| r.id == id).ok_or_else(|| "That loop no longer exists.".into())
+    }
+
+    /// Adds a task for every loop that has come due, whether or not the last one
+    /// is finished. Days the app was closed are caught up, up to a week's worth.
+    fn add_due_routines(&mut self, now: NaiveDateTime) {
+        let today = now.date();
+        let State { next_id, tasks, routines, .. } = &mut self.state;
+        for r in routines {
+            let from = r.added.and_then(|d| d.succ_opt()).map_or(r.start, |d| d.max(r.start));
+            let due: Vec<NaiveDate> =
+                from.iter_days().take_while(|d| *d <= today).filter(|d| r.repeat.falls_on(*d, r.start)).collect();
+            let Some(last) = due.last() else { continue };
+            r.added = Some(*last);
+            for day in &due[due.len().saturating_sub(CATCH_UP)..] {
+                *next_id += 1;
+                tasks.push(Task {
+                    id: *next_id,
+                    title: r.title.clone(),
+                    tags: r.tags.clone(),
+                    priority: r.priority,
+                    due: Some(*day),
+                    blocked: false,
+                    created: now,
+                    done: None,
+                    routine: Some(r.id),
+                });
+            }
+        }
+    }
+
+    /// Every unfinished task from a loop follows the loop's wording.
+    fn match_routine(&mut self, id: u64) {
+        let Some(r) = self.state.routines.iter().find(|r| r.id == id) else { return };
+        for t in self.state.tasks.iter_mut().filter(|t| t.routine == Some(id) && t.done.is_none()) {
+            (t.title, t.tags, t.priority) = (r.title.clone(), r.tags.clone(), r.priority);
+        }
+    }
+
     fn apply(&mut self, command: Command, now: NaiveDateTime) -> Result<(), String> {
         let today = now.date();
         match command {
@@ -115,8 +176,15 @@ impl Engine {
             Command::Add { text } => {
                 let p = checked(&text, today)?;
                 self.state.next_id += 1;
+                let id = self.state.next_id;
+                if let Some(repeat) = p.repeat {
+                    let start = p.due.unwrap_or(today);
+                    let (title, tags, priority) = (p.title, p.tags, p.priority);
+                    self.state.routines.push(Routine { id, title, tags, priority, repeat, start, added: None });
+                    return Ok(());
+                }
                 self.state.tasks.push(Task {
-                    id: self.state.next_id,
+                    id,
                     title: p.title,
                     tags: p.tags,
                     priority: p.priority,
@@ -124,12 +192,53 @@ impl Engine {
                     blocked: false,
                     created: now,
                     done: None,
+                    routine: None,
                 });
             }
             Command::Edit { id, text } => {
                 let p = checked(&text, today)?;
+                let routine = self.task(id)?.routine.filter(|r| self.state.routines.iter().any(|x| x.id == *r));
+                let mut due = p.due;
+                let routine = match (routine, p.repeat.clone()) {
+                    (None, None) => None,
+                    (Some(r), None) => {
+                        self.state.routines.retain(|x| x.id != r);
+                        None
+                    }
+                    (Some(r), Some(repeat)) => {
+                        let current = self.task(id)?.due;
+                        let x = self.routine(r)?;
+                        x.reword(&p, &repeat, today);
+                        match due {
+                            Some(start) => (x.start, x.added) = (start, Some(start)),
+                            None => due = current,
+                        }
+                        Some(r)
+                    }
+                    (None, Some(repeat)) => {
+                        // This task becomes the routine's first turn.
+                        self.state.next_id += 1;
+                        let r = self.state.next_id;
+                        let start = due.unwrap_or(today);
+                        due = upcoming(&repeat, start, start);
+                        let (title, tags) = (p.title.clone(), p.tags.clone());
+                        self.state.routines.push(Routine {
+                            id: r,
+                            title,
+                            tags,
+                            priority: p.priority,
+                            repeat,
+                            start,
+                            added: due,
+                        });
+                        Some(r)
+                    }
+                };
                 let t = self.task(id)?;
-                (t.title, t.tags, t.priority, t.due) = (p.title, p.tags, p.priority, p.due);
+                (t.title, t.tags, t.priority, t.due, t.routine) = (p.title, p.tags, p.priority, due, routine);
+                if let Some(r) = routine {
+                    self.match_routine(r);
+                }
             }
             Command::Toggle { id } => {
                 let boss = self.state.boss == Some(Boss { day: today, task_id: id });
@@ -165,6 +274,29 @@ impl Engine {
             Command::Block { id } => {
                 let t = self.task(id)?;
                 t.blocked = !t.blocked;
+            }
+            Command::EditRoutine { id, text } => {
+                let p = checked(&text, today)?;
+                let Some(repeat) = p.repeat.clone() else {
+                    return Err("Say how often, like $daily or $repeat(monday).".into());
+                };
+                let r = self.routine(id)?;
+                r.reword(&p, &repeat, today);
+                if let Some(start) = p.due {
+                    r.start = start;
+                }
+                self.match_routine(id);
+            }
+            Command::StopRoutine { id } => {
+                self.routine(id)?;
+                self.state.routines.retain(|r| r.id != id);
+            }
+            Command::RestoreRoutine { routine } => {
+                if self.state.routines.iter().any(|r| r.id == routine.id) {
+                    return Err("That loop is already running.".into());
+                }
+                self.state.next_id = self.state.next_id.max(routine.id);
+                self.state.routines.push(routine);
             }
             Command::Boss { id } => {
                 if self.boss_slain(today) {
@@ -212,7 +344,15 @@ impl Engine {
         let (mut open, mut done): (Vec<_>, Vec<_>) = s
             .tasks
             .iter()
-            .map(|t| TaskView { boss: boss == Some(t.id), quick: quick(t), task: t.clone() })
+            .map(|t| {
+                let routine = s.routines.iter().find(|r| t.routine == Some(r.id));
+                let quick = match routine {
+                    Some(r) => quick(&t.title, &t.tags, t.priority, None, Some(&r.repeat)),
+                    None => quick(&t.title, &t.tags, t.priority, t.due, None),
+                };
+                let repeats = routine.map(|r| r.repeat.label());
+                TaskView { boss: boss == Some(t.id), quick, repeats, task: t.clone() }
+            })
             .partition(|t| t.task.done.is_none());
         open.sort_by_key(|t| {
             let due = t.task.due.unwrap_or(NaiveDate::MAX);
@@ -244,6 +384,7 @@ impl Engine {
             standup: standup(s, &open, today),
             tasks: open,
             done,
+            routines: s.routines.iter().map(|r| routine_view(r, today)).collect(),
             settings: s.settings.clone(),
             reward: None,
         }
@@ -288,17 +429,48 @@ fn checked(text: &str, today: NaiveDate) -> Result<parse::Parsed, String> {
     Ok(p)
 }
 
-fn quick(t: &Task) -> String {
-    let mut out = t.title.clone();
-    for tag in &t.tags {
+/// The first day from `from` on which a repeat that began on `start` is due.
+fn upcoming(repeat: &Every, start: NaiveDate, from: NaiveDate) -> Option<NaiveDate> {
+    from.iter_days().take(400).find(|d| repeat.falls_on(*d, start))
+}
+
+impl Routine {
+    fn reword(&mut self, p: &parse::Parsed, repeat: &Every, today: NaiveDate) {
+        (self.title, self.tags, self.priority) = (p.title.clone(), p.tags.clone(), p.priority);
+        // "Every 10 days" counts from when you chose it.
+        if self.repeat != *repeat && matches!(repeat, Every::Days { .. }) {
+            self.start = self.start.max(today);
+        }
+        self.repeat = repeat.clone();
+    }
+}
+
+fn routine_view(r: &Routine, today: NaiveDate) -> RoutineView {
+    let from = r.added.and_then(|d| d.succ_opt()).map_or(r.start, |d| d.max(r.start)).max(today);
+    // A start still ahead is worth keeping in the text; a past one is just history.
+    let start = (r.start > today).then_some(r.start);
+    RoutineView {
+        label: r.repeat.label(),
+        quick: quick(&r.title, &r.tags, r.priority, start, Some(&r.repeat)),
+        next: upcoming(&r.repeat, r.start, from),
+        routine: r.clone(),
+    }
+}
+
+fn quick(title: &str, tags: &[String], priority: Priority, due: Option<NaiveDate>, repeat: Option<&Every>) -> String {
+    let mut out = title.to_string();
+    for tag in tags {
         out += &format!(" #{tag}");
     }
-    match t.priority {
+    match priority {
         Priority::High => out += " !high",
         Priority::Low => out += " !low",
         Priority::Normal => {}
     }
-    if let Some(due) = t.due {
+    if let Some(repeat) = repeat {
+        out += &format!(" {}", repeat.command());
+    }
+    if let Some(due) = due {
         out += &format!(" {due}");
     }
     out

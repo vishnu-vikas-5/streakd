@@ -257,3 +257,228 @@ fn data_from_before_the_tour_still_opens() {
     e.dispatch(Command::Settings { settings }, at(FRI)).unwrap();
     assert!(Engine::open(&path).unwrap().dispatch(Command::Load, at(FRI)).unwrap().settings.onboarded);
 }
+
+fn load(e: &mut Engine, day: &str) -> View {
+    e.dispatch(Command::Load, at(day)).unwrap()
+}
+fn open(v: &View) -> Vec<(String, String)> {
+    v.tasks.iter().map(|t| (t.task.title.clone(), t.task.due.unwrap().to_string())).collect()
+}
+fn one(title: &str, due: &str) -> Vec<(String, String)> {
+    vec![(title.into(), due.into())]
+}
+
+#[test]
+fn understands_repeats() {
+    use chrono::Weekday::*;
+    let week = |days: &[chrono::Weekday]| Every::week(days.to_vec());
+    for (words, want) in [
+        ("daily", Every::Day),
+        ("every day", Every::Day),
+        ("Every weekday", Every::workdays()),
+        ("weekdays", Every::workdays()),
+        ("every monday", week(&[Mon])),
+        ("every thursday, monday and monday", week(&[Mon, Thu])),
+        ("weekly", week(&[Fri])),
+        ("weekly monday", week(&[Mon])),
+        ("monthly", Every::Month { day: 1 }),
+        ("every 15th", Every::Month { day: 15 }),
+        ("every 10 days", Every::Days { count: 10 }),
+    ] {
+        let p = parse(&format!("read 5 pages #book {words}"), d(FRI));
+        assert_eq!((p.title.as_str(), p.repeat), ("read 5 pages", Some(want)), "{words}");
+    }
+    let p = parse("read daily 2027-02-01", d(FRI));
+    assert_eq!((p.title.as_str(), p.due, p.repeat), ("read", Some(d("2027-02-01")), Some(Every::Day)));
+}
+
+#[test]
+fn repeat_words_inside_a_name_stay_put() {
+    for text in [
+        "daily report",
+        "daily",
+        "check every test",
+        "every day counts",
+        "fix every 2nd row",
+        "every monday",
+        "buy every 99th",
+    ] {
+        let p = parse(text, d(FRI));
+        assert_eq!((p.title.as_str(), p.repeat), (text, None), "{text}");
+    }
+}
+
+#[test]
+fn a_daily_task_comes_back_every_day() {
+    let (_dir, mut e) = engine();
+    let v = e.dispatch(Command::Add { text: "read 5 pages daily".into() }, at(FRI)).unwrap();
+    assert_eq!(open(&v), one("read 5 pages", "2027-01-01"));
+    assert_eq!(v.tasks[0].repeats.as_deref(), Some("every day"));
+    let v = e.dispatch(Command::Toggle { id: v.tasks[0].task.id }, at(FRI)).unwrap();
+    assert!(v.tasks.is_empty());
+    assert!(load(&mut e, FRI).tasks.is_empty(), "not twice on one day");
+    let v = load(&mut e, "2027-01-02");
+    assert_eq!(open(&v), one("read 5 pages", "2027-01-02"));
+    assert_eq!(v.done.len(), 1, "yesterday's stays in history");
+}
+
+#[test]
+fn another_one_arrives_even_if_the_last_is_unfinished() {
+    let (_dir, mut e) = engine();
+    e.dispatch(Command::Add { text: "read 5 pages $daily".into() }, at(FRI)).unwrap();
+    let v = load(&mut e, "2027-01-02");
+    let want = [one("read 5 pages", "2027-01-01"), one("read 5 pages", "2027-01-02")].concat();
+    assert_eq!(open(&v), want);
+    assert_eq!(load(&mut e, "2027-01-02").tasks.len(), 2, "not twice on one day");
+}
+
+#[test]
+fn closed_days_are_caught_up_but_only_a_week() {
+    let (_dir, mut e) = engine();
+    e.dispatch(Command::Add { text: "read $daily".into() }, at(FRI)).unwrap();
+    assert_eq!(load(&mut e, "2027-01-04").tasks.len(), 4);
+    let v = load(&mut e, "2027-03-01");
+    assert_eq!(v.tasks.len(), 4 + 7);
+    assert_eq!(v.tasks.iter().filter_map(|t| t.task.due).max(), Some(d("2027-03-01")));
+}
+
+#[test]
+fn understands_loop_commands_anywhere() {
+    use chrono::Weekday::*;
+    let week = |days: &[chrono::Weekday]| Every::week(days.to_vec());
+    for (word, want) in [
+        ("$daily", Every::Day),
+        ("$Daily", Every::Day),
+        ("$weekdays", Every::workdays()),
+        ("$weekly", week(&[Fri])),
+        ("$monthly", Every::Month { day: 1 }),
+        ("$repeat(monday,tuesday)", week(&[Mon, Tue])),
+        ("$repeat(monday, tuesday)", week(&[Mon, Tue])),
+        ("$repeat( Tue  mon )", week(&[Mon, Tue])),
+        ("$repeat(10)", Every::Days { count: 10 }),
+        ("$repeat(1)", Every::Day),
+        ("$repeat(15th)", Every::Month { day: 15 }),
+    ] {
+        for text in [format!("read 5 pages {word}"), format!("{word} read 5 pages"), format!("read {word} 5 pages")] {
+            let p = parse(&text, d(FRI));
+            assert_eq!((p.title.as_str(), p.repeat.as_ref()), ("read 5 pages", Some(&want)), "{text}");
+            let joined: String = tokens(&text, d(FRI)).into_iter().map(|t| t.text).collect();
+            assert_eq!(joined, text);
+        }
+    }
+    let p = parse("read $repeat(10) #book !high 2027-02-01", d(FRI));
+    assert_eq!((p.title.as_str(), p.due, p.repeat), ("read", Some(d("2027-02-01")), Some(Every::Days { count: 10 })));
+}
+
+#[test]
+fn other_dollar_words_are_just_text() {
+    for text in [
+        "pay $20",
+        "echo $PATH",
+        "x $repeat()",
+        "x $repeat(0)",
+        "x $repeat(999)",
+        "x $repeat(40th)",
+        "x $repeat(monday,x)",
+        "x $repeat(mon",
+        "x $ y",
+    ] {
+        let p = parse(text, d(FRI));
+        assert_eq!((p.title.as_str(), p.repeat), (text, None), "{text}");
+    }
+}
+
+#[test]
+fn every_ten_days_counts_from_the_start() {
+    let (_dir, mut e) = engine();
+    let v = e.dispatch(Command::Add { text: "water plants $repeat(10)".into() }, at(FRI)).unwrap();
+    assert_eq!((v.tasks.len(), v.routines[0].next), (1, Some(d("2027-01-11"))));
+    assert_eq!(v.routines[0].label, "every 10 days");
+    assert_eq!(load(&mut e, "2027-01-10").tasks.len(), 1);
+    let v = load(&mut e, "2027-01-13");
+    assert_eq!((v.tasks.len(), v.tasks[1].task.due), (2, Some(d("2027-01-11"))));
+}
+
+#[test]
+fn a_weekly_task_waits_for_its_day_and_is_not_lost_if_you_open_late() {
+    let (_dir, mut e) = engine();
+    let v = e.dispatch(Command::Add { text: "plan week every monday".into() }, at(FRI)).unwrap();
+    assert!(v.tasks.is_empty());
+    assert_eq!(v.routines[0].next, Some(d("2027-01-04")));
+    assert!(load(&mut e, "2027-01-03").tasks.is_empty());
+    assert_eq!(open(&load(&mut e, "2027-01-06")), one("plan week", "2027-01-04"));
+}
+
+#[test]
+fn a_routine_can_start_later() {
+    let (_dir, mut e) = engine();
+    e.dispatch(Command::Add { text: "stretch daily 2027-01-10".into() }, at(FRI)).unwrap();
+    assert!(load(&mut e, "2027-01-09").tasks.is_empty());
+    assert_eq!(open(&load(&mut e, "2027-01-10")), one("stretch", "2027-01-10"));
+}
+
+#[test]
+fn the_31st_means_the_last_day_of_short_months() {
+    let (_dir, mut e) = engine();
+    e.dispatch(Command::Add { text: "pay rent every 31st".into() }, at(FRI)).unwrap();
+    let v = load(&mut e, "2027-01-31");
+    assert_eq!(open(&v), one("pay rent", "2027-01-31"));
+    e.dispatch(Command::Toggle { id: v.tasks[0].task.id }, at("2027-01-31")).unwrap();
+    assert_eq!(open(&load(&mut e, "2027-02-28")), one("pay rent", "2027-02-28"));
+}
+
+#[test]
+fn deleting_skips_today_and_stopping_ends_it() {
+    let (_dir, mut e) = engine();
+    let v = e.dispatch(Command::Add { text: "read daily".into() }, at(FRI)).unwrap();
+    let v = e.dispatch(Command::Delete { id: v.tasks[0].task.id }, at(FRI)).unwrap();
+    assert!(v.tasks.is_empty());
+    let v = load(&mut e, "2027-01-02");
+    assert_eq!(v.tasks.len(), 1);
+    let routine = v.routines[0].routine.clone();
+    let v = e.dispatch(Command::StopRoutine { id: routine.id }, at("2027-01-02")).unwrap();
+    assert_eq!((v.tasks.len(), v.routines.len(), v.tasks[0].repeats.clone()), (1, 0, None));
+    e.dispatch(Command::Delete { id: v.tasks[0].task.id }, at("2027-01-02")).unwrap();
+    assert!(load(&mut e, "2027-01-03").tasks.is_empty());
+    e.dispatch(Command::RestoreRoutine { routine }, at("2027-01-03")).unwrap();
+    assert_eq!(load(&mut e, "2027-01-03").tasks.len(), 1);
+}
+
+#[test]
+fn editing_can_start_change_and_stop_a_repeat() {
+    let (_dir, mut e) = engine();
+    let id = add(&mut e, "read", at(FRI));
+    let edit = |e: &mut Engine, text: &str| e.dispatch(Command::Edit { id, text: text.into() }, at(FRI)).unwrap();
+    let v = edit(&mut e, "read 5 pages daily");
+    assert_eq!((open(&v), v.routines.len()), (one("read 5 pages", "2027-01-01"), 1));
+    assert_eq!(v.tasks[0].quick, "read 5 pages $daily");
+    let v = edit(&mut e, "read 9 pages #book every monday");
+    assert_eq!(
+        (v.tasks.len(), v.routines.len(), v.routines[0].quick.as_str()),
+        (1, 1, "read 9 pages #book $repeat(monday)")
+    );
+    let v = edit(&mut e, "read 9 pages");
+    assert_eq!((v.tasks.len(), v.routines.len(), v.tasks[0].task.due), (1, 0, None));
+}
+
+#[test]
+fn editing_a_routine_updates_what_is_on_the_list() {
+    let (_dir, mut e) = engine();
+    let v = e.dispatch(Command::Add { text: "read daily".into() }, at(FRI)).unwrap();
+    let id = v.routines[0].routine.id;
+    let v = e.dispatch(Command::EditRoutine { id, text: "read more !high weekdays".into() }, at(FRI)).unwrap();
+    assert_eq!((v.tasks[0].task.title.as_str(), v.tasks[0].task.priority), ("read more", Priority::High));
+    assert!(e.dispatch(Command::EditRoutine { id, text: "read more".into() }, at(FRI)).is_err());
+    assert_eq!(load(&mut e, FRI).routines.len(), 1);
+}
+
+#[test]
+fn routines_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("streakd.json");
+    Engine::open(&path).unwrap().dispatch(Command::Add { text: "read daily".into() }, at(FRI)).unwrap();
+    for (day, count) in [("2027-01-02", 2), ("2027-01-02", 2), ("2027-01-03", 3)] {
+        let v = Engine::open(&path).unwrap().dispatch(Command::Load, at(day)).unwrap();
+        assert_eq!(v.tasks.len(), count, "{day}");
+    }
+}

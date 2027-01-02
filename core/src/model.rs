@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, Weekday};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -8,6 +8,112 @@ pub enum Priority {
     #[default]
     Normal,
     High,
+}
+
+/// How often a routine puts itself on the list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "every", rename_all = "lowercase")]
+pub enum Every {
+    Day,
+    Week {
+        days: Vec<Weekday>,
+    },
+    Month {
+        day: u32,
+    },
+    /// Every so many days, counted from the day it starts.
+    Days {
+        count: u32,
+    },
+}
+
+const WORKDAYS: [Weekday; 5] = [Weekday::Mon, Weekday::Tue, Weekday::Wed, Weekday::Thu, Weekday::Fri];
+
+impl Every {
+    /// One or more weekdays, in order and without repeats.
+    pub fn week(mut days: Vec<Weekday>) -> Self {
+        days.sort_by_key(|d| d.num_days_from_monday());
+        days.dedup();
+        if days.len() == 7 {
+            Self::Day
+        } else {
+            Self::Week { days }
+        }
+    }
+
+    pub fn workdays() -> Self {
+        Self::Week { days: WORKDAYS.to_vec() }
+    }
+
+    pub fn falls_on(&self, date: NaiveDate, start: NaiveDate) -> bool {
+        match self {
+            Self::Day => true,
+            Self::Week { days } => days.contains(&date.weekday()),
+            // The 31st means the last day in shorter months.
+            Self::Month { day } => date.day() == (*day).clamp(1, date.num_days_in_month().into()),
+            Self::Days { count } => (date - start).num_days() % i64::from((*count).max(1)) == 0,
+        }
+    }
+
+    /// The command that means this in quick add.
+    pub fn command(&self) -> String {
+        match self {
+            Self::Day => "$daily".into(),
+            Self::Week { days } if days[..] == WORKDAYS => "$weekdays".into(),
+            Self::Week { days } => {
+                let names: Vec<String> = days.iter().map(|d| day_name(*d).to_lowercase()).collect();
+                format!("$repeat({})", names.join(","))
+            }
+            Self::Month { day } => format!("$repeat({})", ordinal(*day)),
+            Self::Days { count } => format!("$repeat({count})"),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Day => "every day".into(),
+            Self::Week { days } if days[..] == WORKDAYS => "every weekday".into(),
+            Self::Week { days } if days.len() == 1 => format!("every {}", day_name(days[0])),
+            Self::Week { days } => {
+                let names: Vec<String> = days.iter().map(Weekday::to_string).collect();
+                format!("every {}", names.join(", "))
+            }
+            Self::Month { day } => format!("monthly on the {}", ordinal(*day)),
+            Self::Days { count } => format!("every {count} days"),
+        }
+    }
+}
+
+fn day_name(day: Weekday) -> &'static str {
+    ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][day.num_days_from_monday() as usize]
+}
+
+fn ordinal(n: u32) -> String {
+    let end = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{end}")
+}
+
+/// A loop: it adds a fresh task each time it is due, finished or not.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Routine {
+    pub id: u64,
+    pub title: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub priority: Priority,
+    pub repeat: Every,
+    pub start: NaiveDate,
+    /// The latest day it has already been added for.
+    #[serde(default)]
+    pub added: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,6 +132,9 @@ pub struct Task {
     pub created: NaiveDateTime,
     #[serde(default)]
     pub done: Option<NaiveDateTime>,
+    /// The routine that added this task, if any.
+    #[serde(default)]
+    pub routine: Option<u64>,
 }
 
 /// Something that earned XP. Kept after its task is deleted, so history stays true.
@@ -81,6 +190,7 @@ impl Default for Settings {
 pub struct State {
     pub next_id: u64,
     pub tasks: Vec<Task>,
+    pub routines: Vec<Routine>,
     pub events: Vec<Event>,
     pub boss: Option<Boss>,
     pub settings: Settings,
@@ -94,6 +204,19 @@ pub struct TaskView {
     pub boss: bool,
     /// The quick-add text that would recreate this task; used for editing.
     pub quick: String,
+    /// "every day", when a routine added this task.
+    pub repeats: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineView {
+    #[serde(flatten)]
+    pub routine: Routine,
+    pub label: String,
+    pub quick: String,
+    /// The next day it will add itself.
+    pub next: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -150,6 +273,7 @@ pub struct View {
     pub today: NaiveDate,
     pub tasks: Vec<TaskView>,
     pub done: Vec<TaskView>,
+    pub routines: Vec<RoutineView>,
     pub stats: Stats,
     pub graph: Vec<Day>,
     pub achievements: Vec<Achievement>,

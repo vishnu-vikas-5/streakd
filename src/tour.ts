@@ -90,9 +90,9 @@ export function startTour(host: Host) {
       queueMicrotask(() => box.input.focus());
       return [
         h("h2", {}, "Add your first task"),
-        h("p", {}, "Type it in one line. A # adds a tag, a ! sets how urgent it is, and a day at the end makes it due then."),
+        h("p", {}, "Type it in one line. A # adds a tag, a ! sets how urgent it is, and a day at the end makes it due then. Add $daily and it comes back every day."),
         h("div", { class: "quick" }, box.root),
-        h("div", { class: "tour-chips" }, ...["#work", "!high", "!low", "tomorrow", "friday"].map((t) => field(box.input, t))),
+        h("div", { class: "tour-chips" }, ...["#work", "!high", "tomorrow", "friday", "$daily"].map((t) => field(box.input, t))),
       ];
     },
     practice,
@@ -102,6 +102,7 @@ export function startTour(host: Host) {
       return [
         h("h2", {}, "You're ready"),
         h("ul", { class: "tour-tips" },
+          tip("Loops", "For habits. Press Loop, or type $daily, $repeat(monday,tuesday) or $repeat(10) for every 10 days. A new one arrives each time."),
           tip("Blocked", "Stuck on someone else? Mark a task as blocked and it moves into your standup."),
           tip("Standup", `Yesterday, today and blockers, written for you. ${host.platform === "android" ? "It's under Progress." : "Press s to copy it."}`),
           tip("Activity", "Every finished task and focus session colours in your graph."),

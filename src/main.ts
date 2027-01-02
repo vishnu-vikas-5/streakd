@@ -2,7 +2,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/jersey-10";
 import "./style.css";
-import { dispatch, highlight, inApp, isAndroid, isMac, type Command, type Settings, type TaskView, type View } from "./api";
+import { dispatch, highlight, inApp, isAndroid, isMac, type Command, type RoutineView, type Settings, type TaskView, type View } from "./api";
 import { burst } from "./burst";
 import { calm, flip, h } from "./dom";
 import { stage } from "./night";
@@ -10,6 +10,7 @@ import { pace, scenes, setScene } from "./scenes";
 import { chime, play, setVolume, sounds } from "./sound";
 import * as T from "./timer";
 import { startTour } from "./tour";
+import { split, whenPicker } from "./when";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const overlay = document.querySelector<HTMLElement>("#overlay")!;
@@ -18,7 +19,7 @@ const mod = isMac ? "⌘" : "Ctrl ";
 if (isAndroid) document.documentElement.classList.add("android");
 
 let view: View;
-let tab: "open" | "done" = "open";
+let tab: "open" | "done" | "loops" = "open";
 let pane: "tasks" | "progress" = "tasks";
 let filter: string | null = null;
 let selected: number | null = null;
@@ -116,19 +117,52 @@ const quick = smartInput({
     if (!text.trim()) return;
     tab = "open";
     filter = null;
-    if (await send({ type: "add", text })) {
-      quick.input.value = "";
-      void quick.paint();
+    const had = view.routines.length;
+    if (!(await send({ type: "add", text }))) return;
+    quick.input.value = "";
+    void quick.paint();
+    suggest();
+    if (view.routines.length > had) {
+      const r = view.routines.at(-1)!, here = view.tasks.some((t) => t.routine === r.id);
+      toast(here ? `Loop started: ${r.label}` : `Loop started. First one ${r.next ? dueText(r.next) : "later"}, then ${r.label}`);
     }
   },
 });
+const whenButton = h("button", { class: "when", onclick: () => pickWhen(null) }, "When");
+const loopButton = h("button", { class: "when loop", onclick: () => void editLoop(null) }, "Loop");
+
+// Typing $ offers the loop commands, so nobody has to remember them.
+const COMMANDS: [string, string][] = [
+  ["$daily", "every day"], ["$weekdays", "Monday to Friday"], ["$repeat(monday,tuesday)", "those days"],
+  ["$repeat(10)", "every 10 days"], ["$repeat(15th)", "monthly"],
+];
+const hints = h("div", { class: "hints", hidden: true });
+function suggest() {
+  const typed = quick.input.value.match(/(?:^|\s)(\$\S*)$/)?.[1]?.toLowerCase();
+  const fits = typed === undefined ? [] : COMMANDS.filter(([c]) => c.startsWith(typed) && c !== typed || typed.startsWith("$repeat(") && !typed.endsWith(")") && c.startsWith("$repeat("));
+  hints.hidden = !fits.length;
+  hints.replaceChildren(...fits.map(([command, means]) => h("button", {
+    onmousedown: (e: Event) => e.preventDefault(), // keep typing where you were
+    onclick: () => {
+      quick.input.value = quick.input.value.replace(/\$\S*$/, command);
+      void quick.paint();
+      quick.input.focus();
+      suggest();
+    },
+  }, h("code", {}, command), means)));
+}
+quick.input.addEventListener("input", suggest);
+quick.input.addEventListener("blur", () => { hints.hidden = true; });
+quick.input.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey && !hints.hidden) { e.preventDefault(); (hints.firstElementChild as HTMLElement).click(); }
+});
 app.append(
   head,
-  h("main", {}, h("div", { class: "quick" }, h("span", { class: "prompt", "aria-hidden": "true" }, "+"), quick.root), filters, list),
+  h("main", {}, h("div", { class: "quick" }, h("span", { class: "prompt", "aria-hidden": "true" }, "+"), quick.root, loopButton, whenButton), hints, filters, list),
   side, nav,
 );
 
-const visible = () => (tab === "open" ? view.tasks : view.done).filter((t) => !filter || t.tags.includes(filter));
+const visible = () => (tab === "open" ? view.tasks : tab === "done" ? view.done : []).filter((t) => !filter || t.tags.includes(filter));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function dueText(due: string) {
@@ -171,12 +205,66 @@ function row(t: TaskView, i: number) {
         t.blocked && h("span", { class: "chip wait" }, "blocked"),
         ...t.tags.map((tag) => h("button", { class: "tag", onclick: () => setFilter(tag) }, `#${tag}`)),
         !t.done && t.priority !== "normal" && h("span", { class: "priority" }, `!${t.priority}`),
-        !t.done && t.due && h("span", { class: late ? "date late" : "date" }, dueText(t.due)))),
+        !t.done && t.due && h("span", { class: late ? "date late" : "date" }, dueText(t.due)),
+        t.repeats && h("button", { class: "repeat", onclick: () => pickWhen(t) }, t.repeats))),
     h("div", { class: "actions" },
       !t.done && h("button", { onclick: () => focusSetup(t) }, "Focus"),
       h("button", { class: "more", "aria-label": `More actions for ${t.title}`, onclick: () => taskMenu(t) }, "⋯")),
   );
   return el;
+}
+
+/** One line in the Loops list: what comes back, how often, and when next. */
+const loopRow = (r: RoutineView, i: number) =>
+  h("div", { class: `row ${r.priority}`, role: "listitem", "data-id": r.id, style: `--i:${Math.min(i, 14)}` },
+    h("div", { class: "what", ondblclick: () => void editLoop(r) }, h("span", { class: "title" }, r.title),
+      h("span", { class: "meta" }, h("span", { class: "repeat" }, r.label), r.next && h("span", { class: "date" }, `next ${dueText(r.next)}`), ...r.tags.map((t) => h("span", { class: "tag" }, `#${t}`)))),
+    h("div", { class: "actions shown" },
+      h("button", { "aria-label": `Edit loop: ${r.title}`, onclick: () => void editLoop(r) }, "Edit"),
+      h("button", { "aria-label": `End loop: ${r.title}`, onclick: () => void endLoop(r) }, "End")));
+
+function loopList() {
+  const start = h("button", { class: "primary", onclick: () => void editLoop(null) }, "New loop");
+  if (!view.routines.length) return [h("div", { class: "empty" }, h("b", {}, "Nothing on a loop yet"),
+    "A loop adds the same task to your list again and again: every day, on certain days, or every few days.", start)];
+  return [...view.routines.map(loopRow), h("div", { class: "under" }, start)];
+}
+
+async function endLoop(r: RoutineView) {
+  const { label: _l, quick: _q, next: _n, ...routine } = r;
+  if (await send({ type: "stopRoutine", id: r.id })) toast(`Loop ended: ${r.title.slice(0, 40)}`, { action: ["Undo", () => void send({ type: "restoreRoutine", routine })] });
+}
+
+/** The form for a new loop (null) or an existing one. */
+async function editLoop(r: RoutineView | null) {
+  const typed = r ? r.quick : quick.input.value;
+  const { name, date, repeat } = await split(typed).catch(() => ({ name: typed, date: "", repeat: [] }));
+  open(dialog(r ? "Edit loop" : "New loop", ...whenPicker({ date, repeat, today: view.today, choices, loop: { name, isNew: !r }, set: async (words, title) => {
+    const had = view.routines.length;
+    if (!(await send(r ? { type: "editRoutine", id: r.id, text: `${title} ${words}` } : { type: "add", text: `${title} ${words}` }))) return;
+    closeOverlay?.();
+    if (r) return;
+    quick.input.value = "";
+    void quick.paint();
+    const made = view.routines[had];
+    if (made) toast(`Loop started: ${made.label}`);
+  } })));
+}
+
+/** Chooses a date or a repeat for a task, or for what is being typed (null). */
+async function pickWhen(t: TaskView | null) {
+  const text = t ? t.quick : quick.input.value;
+  const { name, date, repeat } = await split(text).catch(() => ({ name: text, date: "", repeat: [] }));
+  open(dialog("When", ...whenPicker({ date, repeat, today: view.today, choices, set: async (words) => {
+    closeOverlay?.();
+    if (t) return void send({ type: "edit", id: t.id, text: `${name} ${words}`.trimEnd() });
+    quick.input.value = `${name} ${words}`.trimEnd();
+    void quick.paint();
+    quick.input.focus();
+    // With nothing typed yet, the name goes in front of the words just added.
+    const at = name ? quick.input.value.length : 0;
+    quick.input.setSelectionRange(at, at);
+  } })));
 }
 
 /** Deals the slips out one by one: at the start, and when the list is swapped. */
@@ -194,7 +282,7 @@ function deal(intro = false) {
 let touring = false;
 /** The developer appears once the list is short enough not to cover him. */
 function setStage() {
-  stage.empty = touring || !document.body.classList.contains("focusing") && (pane === "progress" || visible().length > 1);
+  stage.empty = touring || !document.body.classList.contains("focusing") && (pane === "progress" || visible().length > 1 || tab === "loops" && view.routines.length > 1);
 }
 
 function paintSelection() {
@@ -216,18 +304,19 @@ function render() {
       h("button", { class: "primary", onclick: () => focusSetup(null) }, "Focus")),
   );
 
-  const tags = [...new Set((tab === "open" ? view.tasks : view.done).flatMap((t) => t.tags))].sort();
+  const tags = tab === "loops" ? [] : [...new Set((tab === "open" ? view.tasks : view.done).flatMap((t) => t.tags))].sort();
   if (filter && !tags.includes(filter)) filter = null;
   const tabButton = (id: typeof tab, label: string) =>
     h("button", { class: "filter", "aria-pressed": String(tab === id), onclick: () => { tab = id; filter = null; selected = null; render(); deal(); } }, label);
   filters.replaceChildren(
-    tabButton("open", `Open ${view.tasks.length}`), tabButton("done", `Done ${view.done.length}`), h("i", {}),
+    tabButton("open", `Open ${view.tasks.length}`), tabButton("done", `Done ${view.done.length}`),
+    tabButton("loops", `Loops ${view.routines.length}`), h("i", {}),
     ...tags.map((t) => h("button", { class: "filter tag", "aria-pressed": String(filter === t), onclick: () => setFilter(t) }, `#${t}`)),
   );
 
   const rows = visible();
   if (!rows.some((t) => t.id === selected)) selected = null;
-  flip(list, () => list.replaceChildren(...(rows.length ? rows.map(row) : [empty()])));
+  flip(list, () => list.replaceChildren(...(tab === "loops" ? loopList() : rows.length ? rows.map(row) : [empty()])));
 
   setStage();
 
@@ -265,8 +354,8 @@ function render() {
 function empty() {
   if (tab === "done") return h("div", { class: "empty" }, h("b", {}, "Nothing finished yet"), "Tasks you complete will show up here.");
   if (view.done.length) return h("div", { class: "empty" }, h("b", {}, "All clear"), "Everything is done. Add what's next above.");
-  const tries = ["fix login bug #api !high tomorrow", "review the open pull request #team", "write release notes friday"];
-  return h("div", { class: "empty" }, h("b", {}, "Add your first task"), "Type it above. Use # for a tag, ! for priority, and end with a day. Or try one of these:",
+  const tries = ["fix login bug #api !high tomorrow", "read 5 pages $daily", "plan the week $repeat(monday)"];
+  return h("div", { class: "empty" }, h("b", {}, "Add your first task"), "Type it above. Use # for a tag, ! for priority, and end with a day. Add $daily to bring it back every day. Or try one of these:",
     ...tries.map((t) => h("button", { class: "try", onclick: () => { quick.input.value = t; void quick.paint(); quick.input.focus(); } }, t)));
 }
 
@@ -308,8 +397,9 @@ async function toggle(t: TaskView) {
 }
 
 async function remove(t: TaskView) {
-  const { boss: _b, quick: _q, ...task } = t;
-  if (await send({ type: "delete", id: t.id })) toast("Task deleted", { action: ["Undo", () => void send({ type: "restore", task })] });
+  const { boss: _b, quick: _q, repeats, ...task } = t;
+  const comesBack = repeats && !t.done;
+  if (await send({ type: "delete", id: t.id })) toast(comesBack ? `Skipped this one. The loop carries on ${repeats}` : "Task deleted", { action: ["Undo", () => void send({ type: "restore", task })] });
 }
 
 async function copyStandup() {
@@ -354,10 +444,12 @@ const taskItems = (t: TaskView): Item[] => [
   ...(t.done ? [] : [
     { label: "Focus on this", keys: "f", run: () => focusSetup(t) },
     { label: "Edit", keys: "e", run: () => edit(t) },
+    { label: "Set a date or loop", keys: "d", run: () => void pickWhen(t) },
+    ...(t.repeats ? [{ label: "End this loop", run: () => { const r = view.routines.find((x) => x.id === t.routine); if (r) void endLoop(r); } }] : []),
     ...(view.bossSlain ? [] : [{ label: t.boss ? "Stop being today's boss" : "Make today's boss (2x XP)", keys: "b", run: () => void send({ type: "boss", id: t.id }) }]),
     { label: t.blocked ? "Mark as unblocked" : "Mark as blocked", keys: "w", run: () => void send({ type: "block", id: t.id }) },
   ]),
-  { label: "Delete", keys: "⌫", run: () => void remove(t) },
+  { label: t.repeats && !t.done ? "Skip this one" : "Delete", keys: "⌫", run: () => void remove(t) },
 ];
 
 function menu(title: string, all: Item[], search: boolean) {
@@ -399,6 +491,8 @@ function palette() {
     { label: "Copy standup", keys: "s", run: () => void copyStandup() },
     { label: "Show open tasks", run: () => { tab = "open"; pane = "tasks"; render(); } },
     { label: "Show done tasks", run: () => { tab = "done"; pane = "tasks"; render(); } },
+    { label: "New loop", keys: "l", run: () => void editLoop(null) },
+    ...(view.routines.length ? [{ label: "Show loops", run: () => { tab = "loops"; pane = "tasks"; render(); } }] : []),
     { label: "Take the tour again", run: tour },
     ...(t ? taskItems(t).map((i) => ({ ...i, label: `${i.label}: ${t.title}` })) : []),
     ...Object.entries(scenes).map(([scene, s]) => ({ label: `Background: ${s.name}`, run: () => set({ scene }) })),
@@ -663,6 +757,8 @@ addEventListener("keydown", (e) => {
     f: () => focusSetup(t && !t.done ? t : null),
     x: t && (() => void toggle(t)), " ": t && (() => void toggle(t)),
     e: t && !t.done ? () => edit(t) : null, enter: t && !t.done ? () => edit(t) : null,
+    l: () => void editLoop(null),
+    d: () => void pickWhen(t && !t.done ? t : null),
     b: t && !t.done ? () => void send({ type: "boss", id: t.id }) : null,
     w: t && !t.done ? () => void send({ type: "block", id: t.id }) : null,
     backspace: t && (() => void remove(t)), delete: t && (() => void remove(t)),
