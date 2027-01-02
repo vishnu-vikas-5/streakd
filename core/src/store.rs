@@ -40,3 +40,11 @@ pub fn load(path: &Path) -> io::Result<State> {
         }
     }
 }
+
+/// Keeps a copy of the current data next to it before something replaces it all.
+pub fn copy_aside(path: &Path) -> io::Result<()> {
+    match fs::copy(path, sibling(path, ".before-restore")) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}

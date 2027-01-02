@@ -482,3 +482,205 @@ fn routines_survive_a_restart() {
         assert_eq!(v.tasks.len(), count, "{day}");
     }
 }
+
+fn clock(day: &str, time: &str) -> NaiveDateTime {
+    d(day).and_time(time.parse().unwrap())
+}
+fn add_at(e: &mut Engine, text: &str, now: NaiveDateTime) -> View {
+    e.dispatch(Command::Add { text: text.into() }, now).unwrap()
+}
+fn titles(alerts: (Vec<Alert>, bool)) -> Vec<String> {
+    alerts.0.into_iter().map(|a| a.title).collect()
+}
+
+#[test]
+fn understands_alert_times() {
+    for (said, want) in [
+        ("8pm", "20:00:00"),
+        ("8 PM", "20:00:00"),
+        ("8:30am", "08:30:00"),
+        ("12am", "00:00:00"),
+        ("12pm", "12:00:00"),
+        ("20:15", "20:15:00"),
+        ("7", "07:00:00"),
+    ] {
+        for text in [format!("read $at({said})"), format!("$at({said}) read")] {
+            let p = parse(&text, d(FRI));
+            assert_eq!((p.title.as_str(), p.at), ("read", Some(want.parse().unwrap())), "{text}");
+        }
+    }
+    for text in
+        ["x $at()", "x $at(25:00)", "x $at(13pm)", "x $at(0am)", "x $at(8:5)", "x $at(soon)", "x $at(8", "meet @ 8pm"]
+    {
+        let p = parse(text, d(FRI));
+        assert_eq!((p.title.as_str(), p.at), (text, None), "{text}");
+    }
+}
+
+#[test]
+fn an_alert_fires_once_at_its_time() {
+    let (_dir, mut e) = engine();
+    let v = add_at(&mut e, "call mum $at(8pm)", clock(FRI, "12:00:00"));
+    assert_eq!(v.tasks[0].task.due, Some(d(FRI)));
+    assert_eq!(v.tasks[0].quick, "call mum $at(20:00) 2027-01-01");
+    assert_eq!(v.upcoming[0].when, clock(FRI, "20:00:00"));
+    assert!(e.expects_alerts());
+    assert!(titles(e.tick(clock(FRI, "19:59:59"))).is_empty());
+    assert_eq!(titles(e.tick(clock(FRI, "20:00:10"))), ["call mum"]);
+    assert!(titles(e.tick(clock(FRI, "20:00:30"))).is_empty());
+    assert!(!e.expects_alerts());
+}
+
+#[test]
+fn a_time_already_past_means_tomorrow_and_stays_quiet_today() {
+    let (_dir, mut e) = engine();
+    let v = add_at(&mut e, "stretch $at(8am)", clock(FRI, "12:00:00"));
+    assert_eq!(v.tasks[0].task.due, Some(d("2027-01-02")));
+    add_at(&mut e, "late one $at(8am) today", clock(FRI, "12:00:00"));
+    add_at(&mut e, "loop $daily $at(9am)", clock(FRI, "12:00:00"));
+    assert!(titles(e.tick(clock(FRI, "12:01:00"))).is_empty());
+    assert_eq!(titles(e.tick(clock("2027-01-02", "09:00:05"))), ["stretch", "loop"]);
+}
+
+#[test]
+fn finished_and_long_missed_tasks_do_not_alert() {
+    let (_dir, mut e) = engine();
+    let v = add_at(&mut e, "a $at(8pm)", clock(FRI, "12:00:00"));
+    e.dispatch(Command::Toggle { id: v.tasks[0].task.id }, clock(FRI, "13:00:00")).unwrap();
+    add_at(&mut e, "b $at(8pm)", clock(FRI, "12:00:00"));
+    assert!(titles(e.tick(clock("2027-01-02", "09:00:00"))).is_empty());
+    add_at(&mut e, "c $at(8pm)", clock("2027-01-02", "12:00:00"));
+    let (alerts, _) = e.tick(clock("2027-01-02", "22:00:00"));
+    assert_eq!(alerts, [Alert { title: "c".into(), late: true }]);
+}
+
+#[test]
+fn ticking_adds_loops_and_says_so() {
+    let (_dir, mut e) = engine();
+    add_at(&mut e, "read $daily $at(8pm)", clock(FRI, "12:00:00"));
+    assert!(!e.tick(clock(FRI, "12:00:20")).1);
+    assert!(e.tick(clock("2027-01-02", "00:00:05")).1);
+    assert_eq!(load(&mut e, "2027-01-02").tasks.len(), 2);
+}
+
+#[test]
+fn moving_an_alert_makes_it_fire_again() {
+    let (_dir, mut e) = engine();
+    let id = add_at(&mut e, "a $at(1pm)", clock(FRI, "12:00:00")).tasks[0].task.id;
+    assert_eq!(titles(e.tick(clock(FRI, "13:00:00"))).len(), 1);
+    e.dispatch(Command::Edit { id, text: "a $at(3pm)".into() }, clock(FRI, "14:00:00")).unwrap();
+    assert_eq!(titles(e.tick(clock(FRI, "15:00:00"))).len(), 1);
+}
+
+#[test]
+fn upcoming_alerts_cover_loops_to_come() {
+    let (_dir, mut e) = engine();
+    let v = add_at(&mut e, "read $daily $at(8pm)", clock(FRI, "12:00:00"));
+    let days: Vec<_> = v.upcoming.iter().map(|u| u.when.date()).collect();
+    assert_eq!((days.len(), days[0], days[14]), (15, d(FRI), d("2027-01-15")));
+}
+
+fn keep(e: &mut Engine, day: &str) -> View {
+    let v = load(e, day);
+    let id = v.tasks.iter().find(|t| t.task.due == Some(d(day))).unwrap().task.id;
+    e.dispatch(Command::Toggle { id }, at(day)).unwrap()
+}
+
+#[test]
+fn a_loop_has_its_own_streak() {
+    let (_dir, mut e) = engine();
+    add_at(&mut e, "read $daily", at(FRI));
+    assert_eq!(keep(&mut e, FRI).reward.unwrap().looped, None);
+    let v = keep(&mut e, "2027-01-02");
+    assert_eq!(v.reward.unwrap().looped.as_deref(), Some("read: 2 in a row"));
+    let v = load(&mut e, "2027-01-03");
+    assert_eq!((v.routines[0].streak, v.tasks[0].loop_streak), (2, 2), "today is still open");
+    let v = load(&mut e, "2027-01-04");
+    assert_eq!((v.routines[0].streak, v.routines[0].best), (0, 2), "the 3rd was missed");
+    // Finishing the late one mends it, and taking it back breaks it again.
+    let id = v.tasks.iter().find(|t| t.task.due == Some(d("2027-01-03"))).unwrap().task.id;
+    assert_eq!(e.dispatch(Command::Toggle { id }, at("2027-01-04")).unwrap().routines[0].streak, 3);
+    assert_eq!(e.dispatch(Command::Toggle { id }, at("2027-01-04")).unwrap().routines[0].streak, 0);
+}
+
+#[test]
+fn a_weekly_loop_counts_its_own_days_only() {
+    let (_dir, mut e) = engine();
+    add_at(&mut e, "plan $repeat(monday)", at(FRI));
+    keep(&mut e, "2027-01-04");
+    assert_eq!(keep(&mut e, "2027-01-11").routines[0].streak, 2);
+    assert_eq!(load(&mut e, "2027-01-17").routines[0].streak, 2);
+}
+
+#[test]
+fn loop_streaks_outlive_deleted_tasks_and_credit_older_data() {
+    let (dir, mut e) = engine();
+    add_at(&mut e, "read $daily", at(FRI));
+    let v = keep(&mut e, FRI);
+    e.dispatch(Command::Delete { id: v.done[0].task.id }, at(FRI)).unwrap();
+    assert_eq!(keep(&mut e, "2027-01-02").routines[0].streak, 2);
+    // A file from before streaks were counted has no "kept" list.
+    let path = dir.path().join("streakd.json");
+    let mut file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["routines"][0].as_object_mut().unwrap().remove("kept");
+    std::fs::write(&path, file.to_string()).unwrap();
+    assert_eq!(load(&mut Engine::open(&path).unwrap(), "2027-01-02").routines[0].streak, 1);
+}
+
+#[test]
+fn a_backup_brings_everything_back() {
+    let (_dir, mut e) = engine();
+    add_at(&mut e, "read $daily $at(8pm)", at(FRI));
+    keep(&mut e, FRI);
+    add(&mut e, "other", at(FRI));
+    let text = e.backup(at(FRI)).unwrap();
+    let want = serde_json::to_value(load(&mut e, FRI)).unwrap();
+    let (dir, mut fresh) = engine();
+    add(&mut fresh, "on the new device", at(FRI));
+    let mut got = serde_json::to_value(fresh.dispatch(Command::Import { text }, at(FRI)).unwrap()).unwrap();
+    assert_eq!(got["settings"]["onboarded"], true);
+    got["settings"]["onboarded"] = false.into();
+    got["reward"] = serde_json::Value::Null;
+    assert_eq!(got, want);
+    let aside = std::fs::read_to_string(dir.path().join("streakd.json.before-restore")).unwrap();
+    assert!(aside.contains("on the new device"));
+}
+
+#[test]
+fn other_files_are_not_mistaken_for_a_backup() {
+    let (_dir, mut e) = engine();
+    add(&mut e, "keep me", at(FRI));
+    let newer = r#"{"streakd":99,"saved":"2027-01-01T00:00:00","state":{}}"#;
+    for text in [
+        "",
+        "hello",
+        "{}",
+        "[1]",
+        r#"{"tasks":[]}"#,
+        newer,
+        r#"{"streakd":1,"saved":"2027-01-01T00:00:00","state":{"tasks":7}}"#,
+    ] {
+        assert!(e.dispatch(Command::Import { text: text.into() }, at(FRI)).is_err(), "{text}");
+    }
+    assert_eq!(load(&mut e, FRI).tasks[0].task.title, "keep me");
+}
+
+#[test]
+fn levelling_up_unlocks_things_for_the_desk() {
+    let (_dir, mut e) = engine();
+    let desk = |e: &mut Engine, id: &str| e.dispatch(Command::Desk { id: id.into() }, at(FRI));
+    assert!(desk(&mut e, "duck").is_err(), "locked at level 1");
+    assert!(desk(&mut e, "nonsense").is_err());
+    let on = |v: &View| v.desk.iter().filter(|t| t.on).map(|t| t.id).collect::<Vec<_>>();
+    let v = e.dispatch(Command::Focus { task_id: None, minutes: 120 }, at(FRI)).unwrap();
+    let r = v.reward.as_ref().unwrap();
+    assert_eq!((v.stats.level, r.unlocked.as_slice()), (2, ["Rubber duck", "Sky blue"].as_slice()));
+    assert_eq!(on(&v), ["duck"], "items go out by themselves, clothes don't");
+    assert_eq!(on(&desk(&mut e, "sky").unwrap()), ["duck", "sky"]);
+    assert_eq!(on(&desk(&mut e, "duck").unwrap()), ["sky"]);
+    for _ in 0..8 {
+        e.dispatch(Command::Focus { task_id: None, minutes: 240 }, at(FRI)).unwrap();
+    }
+    assert!(on(&desk(&mut e, "mint").unwrap()).contains(&"mint"));
+    assert!(!on(&load(&mut e, FRI)).contains(&"sky"), "one pair of headphones at a time");
+}

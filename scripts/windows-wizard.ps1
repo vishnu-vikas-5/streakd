@@ -26,3 +26,19 @@ Step-Next # Finish, with "Open Streakd and take the tour" ticked
 Start-Sleep 15; Save-Screen '5-app'
 if (-not (Get-Process streakd -ErrorAction SilentlyContinue)) { throw 'Finishing the wizard did not open Streakd' }
 if (-not (Test-Path "$env:APPDATA\dev.streakd.todo\widget.json")) { throw 'The interface never reached the engine' }
+
+# Closing the window quits, unless an alert is still to come.
+function Close-Window { $null = (Get-Process streakd).CloseMainWindow(); Start-Sleep 4 }
+Close-Window
+if (Get-Process streakd -ErrorAction SilentlyContinue) { throw 'It should quit when no alert is waiting' }
+$day = (Get-Date).AddDays(1).ToString('yyyy-MM-dd')
+$soon = (Get-Date).AddSeconds(45)
+@"
+{"nextId":2,"tasks":[{"id":1,"title":"later","due":"$day","at":"09:00:00","created":"2027-01-01T10:00:00"},
+{"id":2,"title":"soon","due":"$($soon.ToString('yyyy-MM-dd'))","at":"$($soon.ToString('HH:mm:ss'))","created":"2027-01-01T10:00:00"}],"settings":{"onboarded":true}}
+"@ | Set-Content "$env:APPDATA\dev.streakd.todo\streakd.json"
+Start-Process $exe; Start-Sleep 8; Close-Window
+if (-not (Get-Process streakd -ErrorAction SilentlyContinue)) { throw 'It quit although an alert is waiting' }
+Start-Sleep 45; Save-Screen '6-alert'
+$tasks = (Get-Content "$env:APPDATA\dev.streakd.todo\streakd.json" -Raw | ConvertFrom-Json).tasks
+if (-not ($tasks | Where-Object title -eq 'soon').alerted) { throw 'The alert did not fire while hidden' }

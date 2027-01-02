@@ -21,7 +21,20 @@ const SPRITES = [
 ];
 
 /** When the list covers the middle of the screen, leave just the skyline behind it. */
-export const stage = { empty: false, still: false };
+export const stage = { empty: false, still: false, desk: new Set        () };
+
+/** What he can wear, once unlocked. */
+const HOODIES                                                                               = {
+  green: { hood: "#2f4a35", mid: "#3e6045", light: "#5b8262", inside: "#1a2a1e" },
+  brick: { hood: "#7d2d20", mid: "#9c3b2a", light: "#c2614b", inside: "#45170f" },
+  navy: { hood: "#243350", mid: "#31466b", light: "#4d6690", inside: "#141d2f" },
+};
+const PHONES                                                 = {
+  sky: { main: "#6fb7cf", dark: "#43829a" },
+  mint: { main: "#7cc0a4", dark: "#4f8f76" },
+  gold: { main: "#ffd766", dark: "#c78f1c" },
+};
+const worn =    (all                   , usual   ) => all[Object.keys(all).find((id) => stage.desk.has(id)) ?? ""] ?? usual;
 
 /** `items` says how much of the desk to show: 1 laptop, 2 headphones, 3 cat, 4 mug,
  *  5 plant, 6 books. Without it, everything arrives on its own. */
@@ -117,29 +130,30 @@ export function night(options                          ) {
 
   function developer(t        , typing         , age        ) {
     const cx = 120;
+    const hoodie = worn(HOODIES, { hood: C.hood, mid: C.hoodMid, light: C.hoodLight, inside: C.inside }), phones = worn(PHONES, { main: C.red, dark: C.redDark });
     const beat = Math.sin(t * 5.2) > 0.1 ? 1 : 0; // nodding along to the music
     const lean = Math.sin(t * 0.35) > 0.72 ? 1 : 0;
     // Shoulders and sleeves.
     blob(C.line, cx, DESK, 36, 32, -32, 0);
-    blob(C.hood, cx, DESK, 35, 31, -31, 0);
-    blob(C.hoodMid, cx - 2, DESK, 30, 28, -28, -14);
-    blob(C.hood, cx + 3, DESK, 29, 26, -26, -10);
+    blob(hoodie.hood, cx, DESK, 35, 31, -31, 0);
+    blob(hoodie.mid, cx - 2, DESK, 30, 28, -28, -14);
+    blob(hoodie.hood, cx + 3, DESK, 29, 26, -26, -10);
     for (const s of [-1, 1]) {
       px(C.line, cx + s * 24 - (s < 0 ? 0 : 1), DESK - 13, 1, 12);
-      px(C.hoodLight, cx + s * 31, DESK - 13, 1, 5);
+      px(hoodie.light, cx + s * 31, DESK - 13, 1, 5);
     }
     // Hood, lit from behind by the sun.
     const x = cx + lean, y = 73 + beat;
     px(C.line, x - 5, y - 25, 10, 4);
-    px(C.hoodMid, x - 4, y - 24, 8, 4);
+    px(hoodie.mid, x - 4, y - 24, 8, 4);
     blob(C.line, x, y, 25, 23);
-    blob(C.hoodMid, x, y, 24, 22);
-    blob(C.hood, x + 2, y + 1, 22, 21);
-    px(C.hoodLight, x - 15, y - 15, 6, 1);
-    px(C.hoodLight, x - 18, y - 12, 3, 2);
-    px(C.hoodLight, x - 20, y - 9, 2, 3);
+    blob(hoodie.mid, x, y, 24, 22);
+    blob(hoodie.hood, x + 2, y + 1, 22, 21);
+    px(hoodie.light, x - 15, y - 15, 6, 1);
+    px(hoodie.light, x - 18, y - 12, 3, 2);
+    px(hoodie.light, x - 20, y - 9, 2, 3);
     blob(C.line, x, y + 3, 19, 17);
-    blob(C.inside, x, y + 3, 18, 16);
+    blob(hoodie.inside, x, y + 3, 18, 16);
     // Face.
     blob(C.skin, x, y + 4, 16, 13);
     blob(C.skinLow, x, y + 4, 16, 13, 9, 13);
@@ -174,15 +188,23 @@ export function night(options                          ) {
     px(C.skinLow, x - 1, y + 7, 2);
     px(C.hair, x - 2, y + 11, 4);
     if (!typing) px(C.hair, x - 3, y + 10);
+    if (stage.desk.has("glasses")) {
+      for (const e of [x - 11, x + 3]) {
+        px(C.line, e, y + 1, 8, 1); px(C.line, e, y + 7, 8, 1); px(C.line, e, y + 1, 1, 7); px(C.line, e + 7, y + 1, 1, 7);
+        art.globalAlpha = 0.35; px(C.glow, e + 1, y + 2, 2, 2); art.globalAlpha = 1;
+      }
+      px(C.line, x - 3, y + 3, 6, 1);
+    }
+    // Headphones.
     const headphones = since(2, age, 0);
     if (headphones > 0) shifted((enter(headphones, 0, 0.5) - 1) * 46, () => {
-      blob(C.red, x, y - 1, 26, 25, -25, -23);
-      for (const [dy, dx] of [[-25, 7], [-24, 9], [-23, 11], [-22, 12], [-21, 14], [-19, 17], [-17, 20], [-14, 23], [-10, 25]]         ) for (const s of [-1, 1]) px(C.red, x + s * dx - (s > 0 ? 1 : 2), y + dy, 3, 4);
+      blob(phones.main, x, y - 1, 26, 25, -25, -23);
+      for (const [dy, dx] of [[-25, 7], [-24, 9], [-23, 11], [-22, 12], [-21, 14], [-19, 17], [-17, 20], [-14, 23], [-10, 25]]         ) for (const s of [-1, 1]) px(phones.main, x + s * dx - (s > 0 ? 1 : 2), y + dy, 3, 4);
       for (const s of [-1, 1]) {
         const ex = s < 0 ? x - 29 : x + 21;
         px(C.line, ex, y - 7, 8, 17);
-        px(C.red, ex + 1, y - 6, 6, 15);
-        px(C.redDark, s < 0 ? ex + 5 : ex + 1, y - 6, 2, 15);
+        px(phones.main, ex + 1, y - 6, 6, 15);
+        px(phones.dark, s < 0 ? ex + 5 : ex + 1, y - 6, 2, 15);
         px(C.cream, s < 0 ? ex + 2 : ex + 5, y - 4, 1, 4);
       }
     });
@@ -198,7 +220,7 @@ export function night(options                          ) {
     [91, 141].forEach((x, i) => {
       const up = typing && (step * 7 + i * 3 + (step >> 2)) % 5 < 2 ? 1 : 0;
       px(C.line, x - 1, DESK - 8 - up, 10, 8);
-      px(C.hoodMid, x + (i ? 5 : 0), DESK - 7 - up, 3, 6);
+      px(worn(HOODIES, { hood: C.hood, mid: C.hoodMid, light: C.hoodLight, inside: C.inside }).mid, x + (i ? 5 : 0), DESK - 7 - up, 3, 6);
       px(C.skin, x + (i ? 0 : 3), DESK - 7 - up, 5, 6);
       px(C.skinLow, x + (i ? 0 : 3), DESK - 2 - up, 5, 1);
       px(C.skinLow, x + (i ? 2 : 5), DESK - 5 - up, 1, 3);
@@ -222,7 +244,85 @@ export function night(options                          ) {
     drop(4, 1.75, () => mug(t));
     drop(5, 1.9, () => plant(t));
     drop(6, 2.05, books);
+    // Unlocked things. They drop in when put out, or after everything else at the start.
+    EXTRAS.forEach(([id, draw], i) => {
+      if (!stage.desk.has(id)) return void delete placed[id];
+      const first = clock - age + 2.3 + i * 0.15;
+      placed[id] ??= Math.max(first, clock - 0.01);
+      const k = stage.still ? 99 : clock - placed[id] ;
+      if (k > 0) shifted((enter(k, 0, 0.45) - 1) * 40, () => draw(t));
+    });
   }
+
+  function duck(t        ) {
+    const x = 154, y = DESK, squash = t % 7 < 0.2 ? 1 : 0;
+    blob(C.line, x, y - 4 + squash, 8, 5);
+    blob("#f2c230", x, y - 4 + squash, 7, 4);
+    px("#d79f1e", x - 5, y - 1, 11, 1);
+    px("#d79f1e", x + 1, y - 5 + squash, 4, 2);
+    blob(C.line, x - 3, y - 11 + squash, 5, 5);
+    blob("#f2c230", x - 3, y - 11 + squash, 4, 4);
+    px(C.line, x - 10, y - 12 + squash, 4, 4);
+    px("#dc6b2c", x - 9, y - 11 + squash, 3, 2);
+    px(C.line, x - 4, y - 13 + squash, 1, 2);
+  }
+
+  function lamp(t        ) {
+    const on = t % 31 > 0.12; // an old bulb
+    if (on) for (let i = 0; i < 22; i++) { art.globalAlpha = 0.16; px("#ffe08a", 12 + i * 0.5, DESK - 29 + i, 10 + i * 0.9, 1); }
+    art.globalAlpha = 1;
+    px(C.line, 1, DESK - 3, 13, 4);
+    px(C.blueDark, 2, DESK - 2, 11, 2);
+    px(C.line, 6, DESK - 34, 3, 31);
+    px(C.blue, 7, DESK - 33, 1, 30);
+    px(C.line, 6, DESK - 37, 12, 3);
+    px(C.line, 9, DESK - 36, 14, 8);
+    px(C.blue, 10, DESK - 35, 12, 5);
+    px(C.blueDark, 10, DESK - 31, 12, 1);
+    px(on ? "#ffe9a8" : C.lidEdge, 11, DESK - 30, 10, 1);
+  }
+
+  function kitten(t        ) {
+    const x = 29, y = DESK - 16, coat = "#2a2425", flick = Math.sin(t * 1.8) > 0.4 ? 1 : 0;
+    px(C.line, x + 7, y - 3, 3, 9 + flick);
+    px(coat, x + 8, y - 3, 1, 8 + flick);
+    blob(C.line, x, y - 4, 9, 5);
+    blob(coat, x, y - 4, 8, 4);
+    for (const e of [x - 8, x - 1]) { px(C.line, e, y - 17, 4, 5); px(coat, e + 1, y - 16, 2, 4); }
+    blob(C.line, x - 3, y - 10, 7, 5);
+    blob(coat, x - 3, y - 10, 6, 4);
+    if (t % 5.1 < 0.2) { px(C.lidEdge, x - 7, y - 10, 2); px(C.lidEdge, x - 2, y - 10, 2); }
+    else for (const e of [x - 7, x - 2]) { px(C.amber, e, y - 11, 2, 2); px(C.line, e + 1, y - 11, 1, 2); }
+    px(C.blush, x - 4, y - 8);
+  }
+
+  function robot(t        ) {
+    const x = 182, y = DESK, hop = t % 9 < 0.3 ? 1 : 0, blink = t % 3.3 < 0.15;
+    px(C.line, x + 2, y - 4, 3, 4); px(C.line, x + 8, y - 4, 3, 4);
+    px(C.line, x + 1, y - 11 - hop, 11, 8);
+    px("#9fb4b8", x + 2, y - 10 - hop, 9, 6);
+    px(C.sun, x + 4, y - 8 - hop, 2, 2); px(C.amber, x + 7, y - 8 - hop, 2, 2);
+    px(C.line, x, y - 21 - hop, 13, 11);
+    px("#c9d6d6", x + 1, y - 20 - hop, 11, 9);
+    px(C.line, x + 2, y - 18 - hop, 9, 5);
+    if (!blink) { px("#8fe0c8", x + 3, y - 17 - hop, 2, 3); px("#8fe0c8", x + 8, y - 17 - hop, 2, 3); }
+    px(C.line, x + 6, y - 25 - hop, 1, 4);
+    px(Math.floor(t * 1.5) % 2 ? C.sun : C.amber, x + 5, y - 27 - hop, 3, 2);
+  }
+
+  function trophy(t        ) {
+    const x = 221, y = DESK, gold = "#eab63a";
+    px(C.line, x + 2, y - 5, 12, 6);
+    px(C.desk, x + 3, y - 4, 10, 4);
+    px(C.line, x + 6, y - 10, 4, 5); px(gold, x + 7, y - 10, 2, 5);
+    px(C.line, x, y - 21, 16, 8); px(gold, x + 1, y - 20, 14, 5); px("#f6ecd6", x + 2, y - 19, 1, 3);
+    px(C.line, x + 2, y - 23, 12, 14); px(gold, x + 3, y - 22, 10, 11); px(C.line, x + 2, y - 10, 2, 1); px(C.line, x + 12, y - 10, 2, 1);
+    px("#c98f1f", x + 10, y - 22, 3, 11); px("#fff0bd", x + 4, y - 21, 2, 7);
+    const glint = t % 4; if (glint < 0.4) { px("#ffffff", x + 11, y - 25, 1, 5); px("#ffffff", x + 9, y - 23, 5, 1); }
+  }
+
+  const EXTRAS                                  = [["duck", duck], ["lamp", lamp], ["kitten", kitten], ["trophy", trophy], ["robot", robot]];
+  const placed                         = {};
 
   function mug(t        ) {
     px(C.line, 162, DESK - 11, 13, 13);

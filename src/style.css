@@ -302,3 +302,10 @@ h2 { font-size: 16px; letter-spacing: -.01em; } .dialog > h2 { font-size: 21px; 
 .notice h2 { font-size: 18px; } .notice ul { padding-left: 18px; margin: 6px 0 8px; font-size: 14.5px; max-height: 26vh; overflow-y: auto; } .notice p { color: #5a473a; } .notice .bar { margin: 8px 0 0; background: #e0b755; }
 .notice-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; } .notice .primary:disabled { opacity: .5; } .notice .text { color: #8f2f1d; }
 @media (max-width: 560px) { .notice { flex-direction: column; gap: 12px; } }
+
+/* Alerts, loop streaks, desk and backup */
+.smart .at { color: #a3571a; } .run { color: #8f2f1d; font-weight: 600; }
+.dialog input[type=time] { width: 100%; padding: 10px 12px; background: #fff; border: 2px solid var(--line); border-radius: 6px; font-size: 16px; }
+.desk-view { display: block; width: 100%; aspect-ratio: 96 / 37; border: 3px solid #2b211c; border-radius: 8px; image-rendering: pixelated; margin-bottom: 12px; } .desk-news { margin-bottom: 14px; }
+.choices button:disabled { opacity: .6; cursor: default; } .choices small { display: block; font-size: 12px; font-weight: 500; }
+.restore-says { font-size: 16px; margin-bottom: 12px; } .dialog > .big + .big { margin-top: 10px; position: static; box-shadow: none; }

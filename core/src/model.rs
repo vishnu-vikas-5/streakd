@@ -1,5 +1,6 @@
-use chrono::{Datelike, NaiveDate, NaiveDateTime, Weekday};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Weekday};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -114,6 +115,12 @@ pub struct Routine {
     /// The latest day it has already been added for.
     #[serde(default)]
     pub added: Option<NaiveDate>,
+    /// When to send an alert on each of its days.
+    #[serde(default)]
+    pub at: Option<NaiveTime>,
+    /// The days whose task was finished, for the loop's own streak.
+    #[serde(default)]
+    pub kept: BTreeSet<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,6 +142,17 @@ pub struct Task {
     /// The routine that added this task, if any.
     #[serde(default)]
     pub routine: Option<u64>,
+    /// When to send an alert on the due day.
+    #[serde(default)]
+    pub at: Option<NaiveTime>,
+    #[serde(default)]
+    pub alerted: bool,
+}
+
+impl Task {
+    pub fn alert_time(&self) -> Option<NaiveDateTime> {
+        Some(self.due?.and_time(self.at?))
+    }
 }
 
 /// Something that earned XP. Kept after its task is deleted, so history stays true.
@@ -170,6 +188,8 @@ pub struct Settings {
     pub volume: f32,
     /// The welcome tour was finished or skipped.
     pub onboarded: bool,
+    /// What is out on the desk.
+    pub desk: Vec<String>,
 }
 
 impl Default for Settings {
@@ -181,6 +201,7 @@ impl Default for Settings {
             sound: "off".into(),
             volume: 0.5,
             onboarded: false,
+            desk: Vec::new(),
         }
     }
 }
@@ -206,6 +227,8 @@ pub struct TaskView {
     pub quick: String,
     /// "every day", when a routine added this task.
     pub repeats: Option<String>,
+    /// How many times in a row its loop has been kept.
+    pub loop_streak: u32,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -217,6 +240,33 @@ pub struct RoutineView {
     pub quick: String,
     /// The next day it will add itself.
     pub next: Option<NaiveDate>,
+    pub streak: u32,
+    pub best: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeskKind {
+    Item,
+    Hoodie,
+    Headphones,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DeskView {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: DeskKind,
+    pub level: u32,
+    pub unlocked: bool,
+    pub on: bool,
+}
+
+/// An alert still to come. Phones book these ahead, since they pause hidden apps.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Upcoming {
+    pub title: String,
+    pub when: NaiveDateTime,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -265,6 +315,9 @@ pub struct Reward {
     pub streak_up: bool,
     pub freeze_earned: bool,
     pub achievements: Vec<&'static str>,
+    /// "Read 5 pages: 12 days in a row".
+    pub looped: Option<String>,
+    pub unlocked: Vec<&'static str>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -274,6 +327,8 @@ pub struct View {
     pub tasks: Vec<TaskView>,
     pub done: Vec<TaskView>,
     pub routines: Vec<RoutineView>,
+    pub desk: Vec<DeskView>,
+    pub upcoming: Vec<Upcoming>,
     pub stats: Stats,
     pub graph: Vec<Day>,
     pub achievements: Vec<Achievement>,

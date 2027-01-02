@@ -2,10 +2,10 @@ import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/jersey-10";
 import "./style.css";
-import { dispatch, highlight, inApp, isAndroid, isMac, type Command, type RoutineView, type Settings, type TaskView, type View } from "./api";
+import { dispatch, highlight, inApp, readBackup, saveBackup, isAndroid, isMac, type Command, type DeskThing, type RoutineView, type Settings, type TaskView, type View } from "./api";
 import { burst } from "./burst";
 import { calm, flip, h } from "./dom";
-import { stage } from "./night";
+import { night, stage } from "./night";
 import { pace, scenes, setScene } from "./scenes";
 import { chime, play, setVolume, sounds } from "./sound";
 import * as T from "./timer";
@@ -52,8 +52,10 @@ function celebrate(old?: View["stats"]) {
     const n = document.querySelector("#streak-count");
     if (n && !calm()) n.animate([{ transform: "scale(1)" }, { transform: "scale(1.35)" }, { transform: "scale(1)" }], { duration: 520, easing: "ease-out" });
   }
+  if (r.looped) toast(r.looped, { icon: "streak" });
   if (r.freezeEarned) toast("You earned a streak freeze", { icon: "freeze" });
   for (const a of r.achievements) toast(`Achievement: ${a}`, { icon: "star" });
+  if (r.unlocked.length) toast(`Unlocked: ${r.unlocked.join(", ")}`, { icon: "star", action: ["See desk", yourDesk] });
   if (r.levelUp && old) {
     toast(`Level ${view.stats.level}: ${r.levelUp}`, { icon: "star" });
     burst(innerWidth / 2, innerHeight / 2, 120);
@@ -88,7 +90,7 @@ function smartInput(o: { value?: string; label: string; placeholder?: string; id
     if (!text) return;
     const parts = await highlight(text).catch(() => []);
     if (input.value !== text || !parts.length) return;
-    ink.replaceChildren(...parts.map((p) => h("span", { class: p.kind }, p.text)));
+    ink.replaceChildren(...parts.map((p) => h("span", { class: p.kind === "time" ? "at" : p.kind }, p.text)));
     scroll();
   };
   input.addEventListener("input", paint);
@@ -136,12 +138,12 @@ const loopButton = h("button", { class: "when loop", onclick: () => void editLoo
 // Typing $ offers the loop commands, so nobody has to remember them.
 const COMMANDS: [string, string][] = [
   ["$daily", "every day"], ["$weekdays", "Monday to Friday"], ["$repeat(monday,tuesday)", "those days"],
-  ["$repeat(10)", "every 10 days"], ["$repeat(15th)", "monthly"],
+  ["$repeat(10)", "every 10 days"], ["$repeat(15th)", "monthly"], ["$at(8pm)", "alert at that time"],
 ];
 const hints = h("div", { class: "hints", hidden: true });
 function suggest() {
   const typed = quick.input.value.match(/(?:^|\s)(\$\S*)$/)?.[1]?.toLowerCase();
-  const fits = typed === undefined ? [] : COMMANDS.filter(([c]) => c.startsWith(typed) && c !== typed || typed.startsWith("$repeat(") && !typed.endsWith(")") && c.startsWith("$repeat("));
+  const fits = typed === undefined ? [] : COMMANDS.filter(([c]) => c.startsWith(typed) && c !== typed || !typed.endsWith(")") && ["$repeat(", "$at("].some((p) => typed.startsWith(p) && c.startsWith(p)));
   hints.hidden = !fits.length;
   hints.replaceChildren(...fits.map(([command, means]) => h("button", {
     onmousedown: (e: Event) => e.preventDefault(), // keep typing where you were
@@ -176,6 +178,8 @@ function dueText(due: string) {
   return days < 7 ? d.toLocaleDateString(undefined, { weekday: "long" }) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+const clockText = (at: string) => new Date(`2000-01-01T${at}`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
 function row(t: TaskView, i: number) {
   const el = h("div", {
     style: `--i:${Math.min(i, 14)}`,
@@ -207,8 +211,9 @@ function row(t: TaskView, i: number) {
         t.blocked && h("span", { class: "chip wait" }, "blocked"),
         ...t.tags.map((tag) => h("button", { class: "tag", onclick: () => setFilter(tag) }, `#${tag}`)),
         !t.done && t.priority !== "normal" && h("span", { class: "priority" }, `!${t.priority}`),
-        !t.done && t.due && h("span", { class: late ? "date late" : "date" }, dueText(t.due)),
-        t.repeats && h("button", { class: "repeat", onclick: () => pickWhen(t) }, t.repeats))),
+        !t.done && t.due && h("span", { class: late ? "date late" : "date" }, dueText(t.due) + (t.at ? `, ${clockText(t.at)}` : "")),
+        t.repeats && h("button", { class: "repeat", onclick: () => pickWhen(t) }, t.repeats),
+        !t.done && t.loopStreak > 1 && h("span", { class: "run" }, `${t.loopStreak} in a row`))),
     h("div", { class: "actions" },
       !t.done && h("button", { onclick: () => focusSetup(t) }, "Focus"),
       h("button", { class: "more", "aria-label": `More actions for ${t.title}`, onclick: () => taskMenu(t) }, "⋯")),
@@ -220,7 +225,8 @@ function row(t: TaskView, i: number) {
 const loopRow = (r: RoutineView, i: number) =>
   h("div", { class: `row ${r.priority}`, role: "listitem", "data-id": r.id, style: `--i:${Math.min(i, 14)}` },
     h("div", { class: "what", ondblclick: () => void editLoop(r) }, h("span", { class: "title" }, r.title),
-      h("span", { class: "meta" }, h("span", { class: "repeat" }, r.label), r.next && h("span", { class: "date" }, `next ${dueText(r.next)}`), ...r.tags.map((t) => h("span", { class: "tag" }, `#${t}`)))),
+      h("span", { class: "meta" }, h("span", { class: "repeat" }, r.label + (r.at ? `, ${clockText(r.at)}` : "")), r.next && h("span", { class: "date" }, `next ${dueText(r.next)}`),
+        r.best > 0 && h("span", { class: "run" }, `${r.streak} in a row${r.best > r.streak ? `, best ${r.best}` : ""}`), ...r.tags.map((t) => h("span", { class: "tag" }, `#${t}`)))),
     h("div", { class: "actions shown" },
       h("button", { "aria-label": `Edit loop: ${r.title}`, onclick: () => void editLoop(r) }, "Edit"),
       h("button", { "aria-label": `End loop: ${r.title}`, onclick: () => void endLoop(r) }, "End")));
@@ -233,15 +239,15 @@ function loopList() {
 }
 
 async function endLoop(r: RoutineView) {
-  const { label: _l, quick: _q, next: _n, ...routine } = r;
+  const { label: _l, quick: _q, next: _n, streak: _s, best: _b, ...routine } = r;
   if (await send({ type: "stopRoutine", id: r.id })) toast(`Loop ended: ${r.title.slice(0, 40)}`, { action: ["Undo", () => void send({ type: "restoreRoutine", routine })] });
 }
 
 /** The form for a new loop (null) or an existing one. */
 async function editLoop(r: RoutineView | null) {
   const typed = r ? r.quick : quick.input.value;
-  const { name, date, repeat } = await split(typed).catch(() => ({ name: typed, date: "", repeat: [] }));
-  open(dialog(r ? "Edit loop" : "New loop", ...whenPicker({ date, repeat, today: view.today, choices, loop: { name, isNew: !r }, set: async (words, title) => {
+  const { name, date, repeat, at } = await split(typed).catch(() => ({ name: typed, date: "", repeat: [], at: "" }));
+  open(dialog(r ? "Edit loop" : "New loop", ...whenPicker({ date, repeat, at, today: view.today, choices, loop: { name, isNew: !r }, set: async (words, title) => {
     const had = view.routines.length;
     if (!(await send(r ? { type: "editRoutine", id: r.id, text: `${title} ${words}` } : { type: "add", text: `${title} ${words}` }))) return;
     closeOverlay?.();
@@ -256,16 +262,16 @@ async function editLoop(r: RoutineView | null) {
 /** Chooses a date or a repeat for a task, or for what is being typed (null). */
 async function pickWhen(t: TaskView | null) {
   const text = t ? t.quick : quick.input.value;
-  const { name, date, repeat } = await split(text).catch(() => ({ name: text, date: "", repeat: [] }));
-  open(dialog("When", ...whenPicker({ date, repeat, today: view.today, choices, set: async (words) => {
+  const { name, date, repeat, at } = await split(text).catch(() => ({ name: text, date: "", repeat: [], at: "" }));
+  open(dialog("When", ...whenPicker({ date, repeat, at, today: view.today, choices, set: async (words) => {
     closeOverlay?.();
     if (t) return void send({ type: "edit", id: t.id, text: `${name} ${words}`.trimEnd() });
     quick.input.value = `${name} ${words}`.trimEnd();
     void quick.paint();
     quick.input.focus();
     // With nothing typed yet, the name goes in front of the words just added.
-    const at = name ? quick.input.value.length : 0;
-    quick.input.setSelectionRange(at, at);
+    const caret = name ? quick.input.value.length : 0;
+    quick.input.setSelectionRange(caret, caret);
   } })));
 }
 
@@ -293,6 +299,8 @@ function paintSelection() {
 
 function render() {
   const s = view.stats;
+  stage.desk = new Set(view.desk.filter((t) => t.on).map((t) => t.id));
+  void bookAlerts();
   app.dataset.pane = pane;
   app.dataset.scene = view.settings.scene;
   setScene(view.settings.scene);
@@ -338,11 +346,17 @@ function render() {
         h("span", { class: "freezes", "aria-label": `${s.freezes} of 3` }, ...[0, 1, 2].map((i) => h("i", { class: i < s.freezes ? "on" : "" })))),
       h("p", {}, s.freezes ? "Each one covers a day you miss." : "Every 7 streak days earns one. It covers a day you miss.")),
     h("section", {},
+      h("div", { class: "line" }, h("h2", {}, "Your desk"), h("button", { class: "text", onclick: yourDesk }, "Open")),
+      h("p", {}, deskNews())),
+    h("section", {},
       h("div", { class: "line" }, h("h2", {}, "Standup"), h("button", { class: "text", onclick: copyStandup }, "Copy")),
       h("pre", {}, view.standup)),
     h("section", {},
       h("div", { class: "line" }, h("h2", {}, "Achievements"), h("span", {}, `${got} of ${view.achievements.length}`)),
       h("ul", { class: "awards" }, ...view.achievements.map((a) => h("li", { class: a.unlocked ? "on" : "" }, h("b", {}, a.name), h("span", {}, a.how))))),
+    h("section", {},
+      h("div", { class: "line" }, h("h2", {}, "Backup"), h("span", {}, h("button", { class: "text", onclick: () => void backUp() }, "Save"), h("button", { class: "text", onclick: pickBackup }, "Restore"))),
+      h("p", {}, "Your tasks live only on this device. Save a copy now and then, or use it to move to another one.")),
   );
   [...side.children].forEach((el, i) => (el as HTMLElement).style.setProperty("--i", String(i)));
   const g = side.querySelector(".graph");
@@ -399,7 +413,7 @@ async function toggle(t: TaskView) {
 }
 
 async function remove(t: TaskView) {
-  const { boss: _b, quick: _q, repeats, ...task } = t;
+  const { boss: _b, quick: _q, loopStreak: _l, repeats, ...task } = t;
   const comesBack = repeats && !t.done;
   if (await send({ type: "delete", id: t.id })) toast(comesBack ? `Skipped this one. The loop carries on ${repeats}` : "Task deleted", { action: ["Undo", () => void send({ type: "restore", task })] });
 }
@@ -494,6 +508,9 @@ function palette() {
     { label: "Show open tasks", run: () => { tab = "open"; pane = "tasks"; render(); } },
     { label: "Show done tasks", run: () => { tab = "done"; pane = "tasks"; render(); } },
     { label: "New loop", keys: "l", run: () => void editLoop(null) },
+    { label: "Your desk", run: yourDesk },
+    { label: "Save a backup", run: () => void backUp() },
+    { label: "Restore a backup", run: pickBackup },
     ...(view.routines.length ? [{ label: "Show loops", run: () => { tab = "loops"; pane = "tasks"; render(); } }] : []),
     ...(inApp ? [{ label: "Check for updates", run: () => void lookForUpdate(true) }] : []),
     { label: "Take the tour again", run: tour },
@@ -679,6 +696,36 @@ async function notify(title: string, body: string) {
     if (await n.isPermissionGranted()) n.sendNotification({ title, body });
   } catch { /* as above */ }
 }
+/** On a phone, `$at(...)` alerts are booked with the system, for the next two weeks. */
+let booking = false;
+async function bookAlerts() {
+  if (!inApp || booking) return;
+  const wanted = JSON.stringify(view.upcoming);
+  if (view.upcoming.length && !localStorage.getItem("asked")) {
+    localStorage.setItem("asked", "1");
+    await askToNotify();
+    // Computers only ask for permission when something is first shown, and lose
+    // that one. Better this message than the alert you were counting on.
+    if (!isAndroid) {
+      await notify("Alerts are on", "Streakd will tell you at the time you set.");
+      toast("If your computer asks about notifications, choose Allow");
+    }
+  }
+  if (!isAndroid || wanted === localStorage.getItem("booked")) return;
+  booking = true;
+  try {
+    const n = await plugin();
+    if (!(await n.isPermissionGranted())) return;
+    const old = (await n.pending()).map((p) => p.id).filter((id) => id >= 1000);
+    if (old.length) await n.cancel(old);
+    view.upcoming.forEach((a, i) => n.sendNotification({ id: 1000 + i, title: a.title, body: "It's time.", schedule: n.Schedule.at(new Date(a.when), false, true) }));
+    localStorage.setItem("booked", wanted);
+  } catch (e) {
+    console.error("could not book alerts", e);
+  } finally {
+    booking = false;
+  }
+}
 /** Android pauses hidden apps, so there the alert is booked in advance. */
 async function scheduleAlert(t: T.Timer | null) {
   if (!inApp || !isAndroid) return;
@@ -736,6 +783,84 @@ function tour() {
       if (!isAndroid) quick.input.focus();
     },
   });
+}
+
+// ---- your desk ----
+
+function deskNews() {
+  const next = view.desk.find((t) => !t.unlocked), have = view.desk.filter((t) => t.unlocked).length;
+  return next ? `${have} of ${view.desk.length} unlocked. Next: ${next.name.toLowerCase()} at level ${view.desk.find((t) => !t.unlocked)!.level}.` : "Everything unlocked. Nice work.";
+}
+
+/** Shows the desk live while you choose what goes on it. */
+function yourDesk() {
+  const canvas = h("canvas", { width: 960, height: 370, class: "desk-view", role: "img", "aria-label": "Your desk" }), ctx = canvas.getContext("2d")!;
+  const draw = night({ items: () => 6 }), groups = h("div");
+  const wear = async (id: string) => { await send({ type: "desk", id }); paint(); };
+  const button = (t: DeskThing) => h("button", { "aria-pressed": String(t.on), disabled: !t.unlocked, onclick: () => void wear(t.id) }, t.name, !t.unlocked && h("small", {}, `Level ${t.level}`));
+  const paint = () => {
+    const focused = (document.activeElement as HTMLElement | null)?.textContent;
+    const of = (kind: DeskThing["kind"]) => view.desk.filter((t) => t.kind === kind);
+    const usual = (kind: DeskThing["kind"], name: string) => {
+      const on = of(kind).find((t) => t.on);
+      return h("button", { "aria-pressed": String(!on), onclick: () => { if (on) void wear(on.id); } }, name);
+    };
+    const field = (label: string, ...buttons: HTMLElement[]) => h("div", { class: "field" }, h("span", {}, label), h("div", { class: "choices", role: "group", "aria-label": label }, ...buttons));
+    groups.replaceChildren(
+      field("On the desk", ...of("item").map(button)),
+      field("Hoodie", usual("hoodie", "Black"), ...of("hoodie").map(button)),
+      field("Headphones", usual("headphones", "Mustard"), ...of("headphones").map(button)));
+    if (focused) [...groups.querySelectorAll("button")].find((b) => b.textContent === focused)?.focus();
+  };
+  let frame = 0, before = performance.now();
+  const tick = (now: number) => {
+    ctx.setTransform(1, 0, 0, 1, 0, -170); // less sky, more desk
+    draw(ctx, 960, 540, now / 1000, Math.min(now - before, 100) / 1000);
+    before = now;
+    frame = requestAnimationFrame(tick);
+  };
+  open(dialog("Your desk", h("h2", {}, "Your desk"), canvas, h("p", { class: "desk-news" }, `Level ${view.stats.level}. ${deskNews()} Finish tasks and focus to level up.`), groups,
+    h("button", { class: "primary big", onclick: () => closeOverlay?.() }, "Done")), () => cancelAnimationFrame(frame));
+  paint();
+  tick(before);
+}
+
+// ---- backup ----
+
+async function backUp() {
+  try {
+    if (await saveBackup()) toast("Backup saved");
+  } catch (e) {
+    toast(typeof e === "string" ? e : "Could not save the backup", { bad: true });
+  }
+}
+
+function pickBackup() {
+  const input = h("input", { type: "file", accept: ".json,application/json" });
+  input.onchange = async () => { const file = input.files?.[0]; if (file) confirmRestore(await file.text()); };
+  input.click();
+}
+
+/** Says what is in the file before anything is replaced. */
+function confirmRestore(text: string) {
+  let what = "";
+  try {
+    const b = JSON.parse(text);
+    if (typeof b.streakd !== "number" || !Array.isArray(b.state?.tasks)) throw 0;
+    const made = new Date(b.saved).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+    what = `This backup from ${made} has ${plural(b.state.tasks.length, "task")} and ${plural(b.state.routines?.length ?? 0, "loop")}.`;
+  } catch {
+    return toast("That file isn't a Streakd backup", { bad: true });
+  }
+  const go = h("button", { class: "primary big", onclick: async () => {
+    closeOverlay?.();
+    const before = await readBackup().catch(() => null);
+    if (await send({ type: "import", text })) toast("Backup restored", before ? { action: ["Undo", () => void send({ type: "import", text: before })] } : {});
+  } }, "Replace with the backup");
+  open(dialog("Restore a backup", h("h2", {}, "Restore this backup?"), h("p", { class: "restore-says" }, what),
+    h("p", { class: "restore-says" }, `It replaces what is in Streakd now: ${plural(view.tasks.length + view.done.length, "task")} and ${plural(view.routines.length, "loop")}, with your streak and XP.`), go,
+    h("button", { class: "ghost big", onclick: () => closeOverlay?.() }, "Cancel")));
+  go.focus();
 }
 
 // ---- updates ----
@@ -839,6 +964,9 @@ if (inApp) void import("@tauri-apps/api/event").then(({ listen }) => listen("qui
   render();
   quick.input.focus();
 }));
+
+// Alerts and midnight are watched from outside this window; it says when the list changed.
+if (inApp) void import("@tauri-apps/api/event").then(({ listen }) => listen("changed", () => { if (editing === null) void send({ type: "load" }); }));
 
 stage.still = calm();
 void send({ type: "load" }).then((ok) => {

@@ -2,11 +2,11 @@
 //!
 //! `#tag`, `!priority` and the loop commands `$daily`, `$weekdays`, `$weekly`,
 //! `$monthly`, `$repeat(monday,tuesday)`, `$repeat(10)` (every 10 days) and
-//! `$repeat(15th)` (monthly) work anywhere. In plain words: A date or a repeat (`daily`, `weekdays`,
+//! `$repeat(15th)` (monthly) work anywhere, and so does `$at(8pm)` for an alert. In plain words: A date or a repeat (`daily`, `weekdays`,
 //! `every monday`, `every 15th`) only counts at the end, so "prepare tomorrow
 //! morning demo" and "daily report" keep their wording.
 use crate::model::{Every, Priority};
-use chrono::{Datelike, Days, NaiveDate, Weekday};
+use chrono::{Datelike, Days, NaiveDate, NaiveTime, Weekday};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -17,6 +17,7 @@ pub enum TokenKind {
     Priority,
     Date,
     Repeat,
+    Time,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -32,6 +33,7 @@ pub struct Parsed {
     pub priority: Priority,
     pub due: Option<NaiveDate>,
     pub repeat: Option<Every>,
+    pub at: Option<NaiveTime>,
 }
 
 fn tag(word: &str) -> Option<String> {
@@ -118,6 +120,28 @@ fn command(word: &str) -> Option<Spoken> {
     })
 }
 
+/// `$at(8pm)`, `$at(8:30 am)` or `$at(20:30)`.
+fn time(word: &str) -> Option<NaiveTime> {
+    let word = word.to_lowercase();
+    let inside: String = word.strip_prefix("$at(")?.strip_suffix(')')?.split_whitespace().collect();
+    let (clock, half) = match (inside.strip_suffix("am"), inside.strip_suffix("pm")) {
+        (Some(clock), _) => (clock, Some(0)),
+        (_, Some(clock)) => (clock, Some(12)),
+        _ => (inside.as_str(), None),
+    };
+    let (hour, minute) = clock.split_once(':').unwrap_or((clock, "00"));
+    let digits = |s: &str| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(hour) || !digits(minute) || minute.len() != 2 {
+        return None;
+    }
+    let (hour, minute): (u32, u32) = (hour.parse().ok()?, minute.parse().ok()?);
+    let hour = match half {
+        Some(half) => (1..=12).contains(&hour).then_some(hour % 12 + half)?,
+        None => hour,
+    };
+    NaiveTime::from_hms_opt(hour, minute, 0)
+}
+
 /// Reads a repeat off the end of `words`. Returns how many words it took.
 fn repeat(words: &[&str]) -> Option<(usize, Spoken)> {
     let clean: Vec<String> = words.iter().map(|w| w.to_lowercase().trim_end_matches(',').to_string()).collect();
@@ -172,24 +196,28 @@ pub fn tokens(input: &str, today: NaiveDate) -> Vec<Token> {
             _ => out.push(Token { text: c.into(), kind: TokenKind::Text }),
         }
     }
-    // "$repeat(monday, tuesday)" has spaces in it but is one thing.
+    // "$repeat(monday, tuesday)" and "$at(8 pm)" have spaces in them but are one thing.
     let mut i = 0;
     while i < out.len() {
-        if out[i].text.to_lowercase().starts_with("$repeat(") && !out[i].text.contains(')') {
+        let word = out[i].text.to_lowercase();
+        if (word.starts_with("$repeat(") || word.starts_with("$at(")) && !word.contains(')') {
             if let Some(end) = (i + 1..out.len()).find(|&j| out[j].text.contains(')')) {
                 let joined: String = out[i..=end].iter().map(|t| t.text.as_str()).collect();
-                if command(&joined).is_some() {
+                if command(&joined).is_some() || time(&joined).is_some() {
                     out.splice(i..=end, [Token { text: joined, kind: TokenKind::Text }]);
                 }
             }
         }
         i += 1;
     }
-    let mut looped = false;
+    let (mut looped, mut timed) = (false, false);
     for t in &mut out {
         if !looped && command(&t.text).is_some() {
             t.kind = TokenKind::Repeat;
             looped = true;
+        } else if !timed && time(&t.text).is_some() {
+            t.kind = TokenKind::Time;
+            timed = true;
         } else if tag(&t.text).is_some() {
             t.kind = TokenKind::Tag;
         } else if priority(&t.text).is_some() {
@@ -238,6 +266,7 @@ pub fn parse(input: &str, today: NaiveDate) -> Parsed {
             TokenKind::Priority => p.priority = priority(&t.text).unwrap_or_default(),
             TokenKind::Date => p.due = date(&t.text, today),
             TokenKind::Repeat => spoken.push(t.text),
+            TokenKind::Time => p.at = time(&t.text),
         }
     }
     let start = p.due.unwrap_or(today);

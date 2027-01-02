@@ -100,6 +100,11 @@ jobs:
           dark='androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)'
           sed -i "s/enableEdgeToEdge()/enableEdgeToEdge($dark, $dark)/" "$f"
           grep -q SystemBarStyle "$f"
+      - name: Let alerts arrive on time
+        run: |
+          m=$(find src-tauri/gen/android/app/src/main -name AndroidManifest.xml)
+          sed -i 's#<application#<uses-permission android:name="android.permission.USE_EXACT_ALARM" /><uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />\n    <application#' "$m"
+          grep -c EXACT_ALARM "$m"
       - run: npx tauri android build --apk --target aarch64 armv7 x86_64
       - name: Sign
         env:

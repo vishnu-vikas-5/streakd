@@ -29,6 +29,8 @@ fn main() {
         let now = chrono::Local::now().naive_local();
         let result = if target.contains("/tokens") {
             Ok(serde_json::to_string(&tokens(&String::from_utf8_lossy(&body), now.date())).unwrap())
+        } else if target.contains("/backup") {
+            engine.backup(now)
         } else {
             serde_json::from_slice::<Command>(&body)
                 .map_err(|e| e.to_string())

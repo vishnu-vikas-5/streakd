@@ -103,9 +103,10 @@ export function startTour(host: Host) {
         h("h2", {}, "You're ready"),
         h("ul", { class: "tour-tips" },
           tip("Loops", "For habits. Press Loop, or type $daily, $repeat(monday,tuesday) or $repeat(10) for every 10 days. A new one arrives each time."),
+          tip("Alerts", "Add $at(8pm), or pick a time under When, and Streakd tells you."),
           tip("Blocked", "Stuck on someone else? Mark a task as blocked and it moves into your standup."),
           tip("Standup", `Yesterday, today and blockers, written for you. ${host.platform === "android" ? "It's under Progress." : "Press s to copy it."}`),
-          tip("Activity", "Every finished task and focus session colours in your graph."),
+          tip("Your desk", "Levelling up unlocks things for it, from a rubber duck to a little robot. See Your desk."),
           ...(host.platform === "android"
             ? [tip("More", "Tap ⋯ on a task to edit it, block it or make it the boss.")]
             : [tip("From any app", `${host.platform === "mac" ? "⌘ Shift" : "Ctrl Shift"} Space opens Streakd, ready to type.`), tip("Everything else", `${key}K opens the command menu. j and k move through the list, x finishes a task.`)]),

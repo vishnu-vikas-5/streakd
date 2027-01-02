@@ -26,10 +26,12 @@ sleep 12
 sees "set up your desk"; shot 1-tour
 next; next; shot 2-focus; next; next
 sees "Add your first task"
-adb shell input text 'ship%sit%stomorrow'; sleep 1; shot 3-task
+adb shell input text 'ship%sit%s\$at\(23:59\)'; sleep 1; shot 3-task
 enter; sees "Now finish one"
 next; sees "You're ready"; shot 4-ready
 next; sees "Open 1"; shot 5-list
+booked=$(adb shell dumpsys alarm | grep -c "tag=.*$pkg" || true); echo "Alarms booked for the alert: $booked"
+[ "$booked" -ge 1 ] || { echo 'The $at alert was not booked with Android'; exit 1; }
 
 adb shell input tap $((w / 2)) $((h * 94 / 100)); sleep 2
 enter; sleep 5; shot 6-timer

@@ -158,3 +158,23 @@ pub fn achievements(events: &[Event], best: u32) -> Vec<Achievement> {
     ];
     list.into_iter().map(|(id, name, how, unlocked)| Achievement { id, name, how, unlocked }).collect()
 }
+
+/// How often a loop was kept in a row, as (now, best). Its latest turn may still
+/// be open without breaking the run.
+pub fn loop_streak(r: &Routine, today: NaiveDate) -> (u32, u32) {
+    let from = r.kept.first().copied().map_or(r.start, |d| d.min(r.start));
+    // Three years is plenty, and keeps this quick.
+    let from = from.max(today - Days::new(1100));
+    let turns: Vec<NaiveDate> =
+        from.iter_days().take_while(|d| *d <= today).filter(|d| r.repeat.falls_on(*d, r.start)).collect();
+    let (mut run, mut best) = (0, 0);
+    for (i, day) in turns.iter().enumerate() {
+        if r.kept.contains(day) {
+            run += 1;
+            best = best.max(run);
+        } else if i + 1 < turns.len() {
+            run = 0;
+        }
+    }
+    (run, best)
+}

@@ -1,11 +1,14 @@
-use crate::{model::*, parse, rules, store};
-use chrono::{Days, NaiveDate, NaiveDateTime};
+use crate::{desk, model::*, parse, rules, store};
+use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 const DONE_SHOWN: usize = 200;
 /// The most tasks one loop adds at once after the app was closed for a while.
 const CATCH_UP: usize = 7;
+/// An alert missed by longer than this is stale: the list already shows the task is late.
+const STALE_ALERT: TimeDelta = TimeDelta::hours(12);
+const BACKUP_VERSION: u64 = 1;
 const MAX_TITLE: usize = 500;
 const MAX_SESSION: u32 = 240;
 
@@ -13,6 +16,14 @@ const MAX_SESSION: u32 = 240;
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Command {
     Load,
+    /// Puts something on the desk, or away.
+    Desk {
+        id: String,
+    },
+    /// Replaces everything with a backup made by `Engine::backup`.
+    Import {
+        text: String,
+    },
     Add {
         text: String,
     },
@@ -58,6 +69,20 @@ pub enum Command {
     },
 }
 
+/// A task whose moment has come.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Alert {
+    pub title: String,
+    pub late: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Backup<S> {
+    streakd: u64,
+    saved: NaiveDateTime,
+    state: S,
+}
+
 pub struct Engine {
     path: PathBuf,
     state: State,
@@ -96,7 +121,12 @@ struct WidgetTask<'a> {
 impl Engine {
     pub fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
-        let state = store::load(&path)?;
+        let mut state = store::load(&path)?;
+        // Loops made before streaks were counted get credit for what is in the list.
+        for r in &mut state.routines {
+            let turns = state.tasks.iter().filter(|t| t.routine == Some(r.id) && t.done.is_some());
+            r.kept.extend(turns.filter_map(|t| t.due));
+        }
         Ok(Self { path, state })
     }
 
@@ -109,6 +139,14 @@ impl Engine {
             return Err(e);
         }
         self.add_due_routines(now);
+        if !looking {
+            // Nobody needs an alert for a time that had passed when they wrote it.
+            for t in self.state.tasks.iter_mut().filter(|t| t.created == now) {
+                t.alerted = t.alert_time().is_some_and(|when| when <= now);
+            }
+        }
+        let (then, level) = (before.stats.level, rules::level_for(self.xp()).0);
+        desk::unlock(then, level, &mut self.state.settings.desk);
         if self.state != previous {
             let json = serde_json::to_vec_pretty(&self.state).map_err(|e| e.to_string())?;
             if let Err(e) = store::write_atomic(&self.path, &json) {
@@ -123,6 +161,49 @@ impl Engine {
         view.reward = reward(&before, &view);
         self.write_widget(&view);
         Ok(view)
+    }
+
+    fn xp(&self) -> u32 {
+        self.state.events.iter().map(|e| e.xp).sum()
+    }
+
+    /// Called every so often by the app, also while its window is hidden. Adds
+    /// loops that have come due and returns the alerts to show, each one once.
+    /// The flag says whether the list changed.
+    pub fn tick(&mut self, now: NaiveDateTime) -> (Vec<Alert>, bool) {
+        let previous = self.state.clone();
+        self.add_due_routines(now);
+        let mut alerts = Vec::new();
+        for t in self.state.tasks.iter_mut().filter(|t| t.done.is_none() && !t.alerted) {
+            let Some(late) = t.alert_time().map(|when| now - when).filter(|d| *d >= TimeDelta::zero()) else {
+                continue;
+            };
+            t.alerted = true;
+            if late < STALE_ALERT {
+                alerts.push(Alert { title: t.title.clone(), late: late >= TimeDelta::minutes(5) });
+            }
+        }
+        if self.state == previous {
+            return (alerts, false);
+        }
+        if let Ok(json) = serde_json::to_vec_pretty(&self.state) {
+            // If this can't be saved, the worst case is seeing an alert again.
+            let _ = store::write_atomic(&self.path, &json);
+        }
+        self.write_widget(&self.view(now));
+        (alerts, true)
+    }
+
+    /// Whether any alert is still to come, so the app knows to stay running.
+    pub fn expects_alerts(&self) -> bool {
+        self.state.routines.iter().any(|r| r.at.is_some())
+            || self.state.tasks.iter().any(|t| t.done.is_none() && !t.alerted && t.alert_time().is_some())
+    }
+
+    /// Everything, as text that `Command::Import` can read back.
+    pub fn backup(&self, now: NaiveDateTime) -> Result<String, String> {
+        let backup = Backup { streakd: BACKUP_VERSION, saved: now, state: &self.state };
+        serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())
     }
 
     fn task(&mut self, id: u64) -> Result<&mut Task, String> {
@@ -156,16 +237,22 @@ impl Engine {
                     created: now,
                     done: None,
                     routine: Some(r.id),
+                    at: r.at,
+                    alerted: false,
                 });
             }
         }
     }
 
     /// Every unfinished task from a loop follows the loop's wording.
-    fn match_routine(&mut self, id: u64) {
+    fn match_routine(&mut self, id: u64, now: NaiveDateTime) {
         let Some(r) = self.state.routines.iter().find(|r| r.id == id) else { return };
         for t in self.state.tasks.iter_mut().filter(|t| t.routine == Some(id) && t.done.is_none()) {
             (t.title, t.tags, t.priority) = (r.title.clone(), r.tags.clone(), r.priority);
+            if t.at != r.at {
+                t.at = r.at;
+                t.alerted = t.alert_time().is_some_and(|when| when <= now);
+            }
         }
     }
 
@@ -180,7 +267,17 @@ impl Engine {
                 if let Some(repeat) = p.repeat {
                     let start = p.due.unwrap_or(today);
                     let (title, tags, priority) = (p.title, p.tags, p.priority);
-                    self.state.routines.push(Routine { id, title, tags, priority, repeat, start, added: None });
+                    self.state.routines.push(Routine {
+                        id,
+                        title,
+                        tags,
+                        priority,
+                        repeat,
+                        start,
+                        added: None,
+                        at: p.at,
+                        kept: Default::default(),
+                    });
                     return Ok(());
                 }
                 self.state.tasks.push(Task {
@@ -188,11 +285,13 @@ impl Engine {
                     title: p.title,
                     tags: p.tags,
                     priority: p.priority,
-                    due: p.due,
+                    due: p.due.or_else(|| next_time(p.at, now)),
                     blocked: false,
                     created: now,
                     done: None,
                     routine: None,
+                    at: p.at,
+                    alerted: false,
                 });
             }
             Command::Edit { id, text } => {
@@ -200,7 +299,10 @@ impl Engine {
                 let routine = self.task(id)?.routine.filter(|r| self.state.routines.iter().any(|x| x.id == *r));
                 let mut due = p.due;
                 let routine = match (routine, p.repeat.clone()) {
-                    (None, None) => None,
+                    (None, None) => {
+                        due = due.or_else(|| next_time(p.at, now));
+                        None
+                    }
                     (Some(r), None) => {
                         self.state.routines.retain(|x| x.id != r);
                         None
@@ -230,19 +332,27 @@ impl Engine {
                             repeat,
                             start,
                             added: due,
+                            at: p.at,
+                            kept: Default::default(),
                         });
                         Some(r)
                     }
                 };
                 let t = self.task(id)?;
-                (t.title, t.tags, t.priority, t.due, t.routine) = (p.title, p.tags, p.priority, due, routine);
+                (t.title, t.tags, t.priority, t.routine) = (p.title, p.tags, p.priority, routine);
+                if (t.due, t.at) != (due, p.at) {
+                    (t.due, t.at) = (due, p.at);
+                    t.alerted = t.alert_time().is_some_and(|when| when <= now);
+                }
                 if let Some(r) = routine {
-                    self.match_routine(r);
+                    self.match_routine(r, now);
                 }
             }
             Command::Toggle { id } => {
                 let boss = self.state.boss == Some(Boss { day: today, task_id: id });
                 let t = self.task(id)?;
+                let turn = t.routine.zip(t.due);
+                let finished = t.done.is_none();
                 if t.done.take().is_some() {
                     // Taking back a completion takes back what it earned.
                     self.state.events.retain(|e| e.minutes > 0 || e.task_id != Some(id));
@@ -259,6 +369,31 @@ impl Engine {
                     };
                     self.state.events.push(event);
                 }
+                if let Some((routine, day)) = turn {
+                    if let Ok(r) = self.routine(routine) {
+                        if finished {
+                            r.kept.insert(day);
+                        } else {
+                            r.kept.remove(&day);
+                        }
+                    }
+                }
+            }
+            Command::Desk { id } => {
+                let level = rules::level_for(self.xp()).0;
+                desk::toggle(&id, level, &mut self.state.settings.desk)?;
+            }
+            Command::Import { text } => {
+                let sorry = "That file isn't a Streakd backup.";
+                let any: Backup<serde_json::Value> = serde_json::from_str(&text).map_err(|_| sorry)?;
+                if any.streakd > BACKUP_VERSION {
+                    return Err("That backup is from a newer Streakd. Update the app first.".into());
+                }
+                let mut state: State = serde_json::from_value(any.state).map_err(|_| sorry)?;
+                state.settings.onboarded = true;
+                store::copy_aside(&self.path)
+                    .map_err(|e| format!("Could not keep a copy of your current tasks: {e}"))?;
+                self.state = state;
             }
             Command::Delete { id } => {
                 self.task(id)?;
@@ -285,7 +420,7 @@ impl Engine {
                 if let Some(start) = p.due {
                     r.start = start;
                 }
-                self.match_routine(id);
+                self.match_routine(id, now);
             }
             Command::StopRoutine { id } => {
                 self.routine(id)?;
@@ -347,11 +482,12 @@ impl Engine {
             .map(|t| {
                 let routine = s.routines.iter().find(|r| t.routine == Some(r.id));
                 let quick = match routine {
-                    Some(r) => quick(&t.title, &t.tags, t.priority, None, Some(&r.repeat)),
-                    None => quick(&t.title, &t.tags, t.priority, t.due, None),
+                    Some(r) => quick(&t.title, &t.tags, t.priority, None, Some(&r.repeat), t.at),
+                    None => quick(&t.title, &t.tags, t.priority, t.due, None, t.at),
                 };
+                let loop_streak = routine.map_or(0, |r| rules::loop_streak(r, today).0);
                 let repeats = routine.map(|r| r.repeat.label());
-                TaskView { boss: boss == Some(t.id), quick, repeats, task: t.clone() }
+                TaskView { boss: boss == Some(t.id), quick, repeats, loop_streak, task: t.clone() }
             })
             .partition(|t| t.task.done.is_none());
         open.sort_by_key(|t| {
@@ -385,6 +521,8 @@ impl Engine {
             tasks: open,
             done,
             routines: s.routines.iter().map(|r| routine_view(r, today)).collect(),
+            desk: desk::view(level, &s.settings.desk),
+            upcoming: upcoming_alerts(s, now),
             settings: s.settings.clone(),
             reward: None,
         }
@@ -429,6 +567,34 @@ fn checked(text: &str, today: NaiveDate) -> Result<parse::Parsed, String> {
     Ok(p)
 }
 
+/// The next time the clock shows `at`: today if it is still to come, else tomorrow.
+fn next_time(at: Option<NaiveTime>, now: NaiveDateTime) -> Option<NaiveDate> {
+    at.and_then(|at| if at > now.time() { Some(now.date()) } else { now.date().succ_opt() })
+}
+
+/// Alerts for the coming two weeks, soonest first.
+fn upcoming_alerts(s: &State, now: NaiveDateTime) -> Vec<Upcoming> {
+    let mut all: Vec<Upcoming> = s
+        .tasks
+        .iter()
+        .filter(|t| t.done.is_none() && !t.alerted)
+        .filter_map(|t| Some(Upcoming { title: t.title.clone(), when: t.alert_time()? }))
+        .collect();
+    for r in &s.routines {
+        let Some(at) = r.at else { continue };
+        let from = r.added.and_then(|d| d.succ_opt()).map_or(r.start, |d| d.max(r.start));
+        let days = from.iter_days().take_while(|d| *d <= now.date() + Days::new(14));
+        all.extend(
+            days.filter(|d| r.repeat.falls_on(*d, r.start))
+                .map(|d| Upcoming { title: r.title.clone(), when: d.and_time(at) }),
+        );
+    }
+    all.retain(|a| a.when > now);
+    all.sort_by_key(|a| a.when);
+    all.truncate(50);
+    all
+}
+
 /// The first day from `from` on which a repeat that began on `start` is due.
 fn upcoming(repeat: &Every, start: NaiveDate, from: NaiveDate) -> Option<NaiveDate> {
     from.iter_days().take(400).find(|d| repeat.falls_on(*d, start))
@@ -442,6 +608,7 @@ impl Routine {
             self.start = self.start.max(today);
         }
         self.repeat = repeat.clone();
+        self.at = p.at;
     }
 }
 
@@ -449,15 +616,25 @@ fn routine_view(r: &Routine, today: NaiveDate) -> RoutineView {
     let from = r.added.and_then(|d| d.succ_opt()).map_or(r.start, |d| d.max(r.start)).max(today);
     // A start still ahead is worth keeping in the text; a past one is just history.
     let start = (r.start > today).then_some(r.start);
+    let (streak, best) = rules::loop_streak(r, today);
     RoutineView {
+        streak,
+        best,
         label: r.repeat.label(),
-        quick: quick(&r.title, &r.tags, r.priority, start, Some(&r.repeat)),
+        quick: quick(&r.title, &r.tags, r.priority, start, Some(&r.repeat), r.at),
         next: upcoming(&r.repeat, r.start, from),
         routine: r.clone(),
     }
 }
 
-fn quick(title: &str, tags: &[String], priority: Priority, due: Option<NaiveDate>, repeat: Option<&Every>) -> String {
+fn quick(
+    title: &str,
+    tags: &[String],
+    priority: Priority,
+    due: Option<NaiveDate>,
+    repeat: Option<&Every>,
+    at: Option<NaiveTime>,
+) -> String {
     let mut out = title.to_string();
     for tag in tags {
         out += &format!(" #{tag}");
@@ -469,6 +646,9 @@ fn quick(title: &str, tags: &[String], priority: Priority, due: Option<NaiveDate
     }
     if let Some(repeat) = repeat {
         out += &format!(" {}", repeat.command());
+    }
+    if let Some(at) = at {
+        out += &format!(" $at({})", at.format("%H:%M"));
     }
     if let Some(due) = due {
         out += &format!(" {due}");
@@ -488,6 +668,17 @@ fn reward(before: &View, after: &View) -> Option<Reward> {
             .achievements
             .iter()
             .zip(&before.achievements)
+            .filter(|(now, then)| now.unlocked && !then.unlocked)
+            .map(|(now, _)| now.name)
+            .collect(),
+        looped: after.routines.iter().find_map(|r| {
+            let then = before.routines.iter().find(|b| b.routine.id == r.routine.id)?.streak;
+            (r.streak > then && r.streak > 1).then(|| format!("{}: {} in a row", r.routine.title, r.streak))
+        }),
+        unlocked: after
+            .desk
+            .iter()
+            .zip(&before.desk)
             .filter(|(now, then)| now.unlocked && !then.unlocked)
             .map(|(now, _)| now.name)
             .collect(),

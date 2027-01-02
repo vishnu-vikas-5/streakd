@@ -4,6 +4,9 @@ A to-do and focus app for developers, on Mac, Windows and Android. The engine is
 
 - **Quick add:** `fix login bug #api !high tomorrow`
 - **Loops:** tasks that come back by themselves: `$daily`, `$weekdays`, `$repeat(monday,tuesday)`, `$repeat(10)` (every 10 days) or `$repeat(15th)`, typed or picked
+- **Alerts:** add `$at(8pm)` to a task or a loop
+- **Your desk:** levelling up unlocks things for it, like a rubber duck, a lamp or a little robot
+- **Backup:** save everything to a file and restore it on any device
 - **Focus mode:** a timer over a little pixel developer on the night shift, code rain, a starfield, aurora or synthwave, with rain or brown noise
 - **Streaks:** with freezes you earn, a contribution graph, XP, a daily boss task and achievements
 - **Standup:** yesterday, today and blockers, ready to paste
