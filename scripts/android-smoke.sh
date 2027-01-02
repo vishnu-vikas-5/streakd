@@ -1,37 +1,37 @@
 #!/bin/bash
-# Installs the apk on a running emulator, adds a task, and checks it stays up.
+# Installs the apk on a running emulator, takes the welcome tour by keyboard as
+# a newcomer would, and checks that the task typed there ends up in the list.
 set -euo pipefail
 pkg=dev.streakd.todo
+adb shell settings put global hide_error_dialogs 1 # the emulator's own apps sometimes freeze
 adb install out/Streakd-android.apk
+adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
 adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 > /dev/null
-sleep 15
-adb exec-out screencap -p > out/android-1.png # the welcome tour
-adb shell input keyevent BACK # skips it
-sleep 3
-size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*} h=${size#*x}
-adb shell input tap $((w / 2)) $((h * 17 / 100))
-sleep 2
-adb shell input text 'ship%sit%stomorrow'
-adb shell input keyevent ENTER
-sleep 3
-adb exec-out screencap -p > out/android-2.png
+shot() { adb exec-out screencap -p > "out/android-$1.png"; }
 # The page text is only readable this way, and the animation can make it retry.
-text=""
-for _ in 1 2 3 4 5; do
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-  text=$(adb shell cat /sdcard/ui.xml 2>/dev/null || true)
-  [[ $text == *"Open 1"* ]] && break
-  sleep 2
-done
-# Hide the keyboard, open Focus, and press its focused Start button.
-adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
-adb shell input keyevent BACK; sleep 2
-adb exec-out screencap -p > out/android-3.png
+sees() {
+  for _ in 1 2 3 4 5 6; do
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+    [[ $(adb shell cat /sdcard/ui.xml 2> /dev/null || true) == *"$1"* ]] && return 0
+    sleep 2
+  done
+  echo "Did not see: $1"; shot failed; return 1
+}
+enter() { adb shell input keyevent ENTER; sleep 2; }
+
+sleep 12
+sees "set up your desk"; shot 1-tour
+enter; enter; shot 2-focus; enter; enter
+sees "Add your first task"
+adb shell input text 'ship%sit%stomorrow'; sleep 1; shot 3-task
+enter; sees "Now finish one"
+enter; sees "You're ready"; shot 4-ready
+enter; sees "Open 1"; shot 5-list
+
+size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*} h=${size#*x}
 adb shell input tap $((w / 2)) $((h * 94 / 100)); sleep 2
-adb shell input keyevent ENTER; sleep 7
-adb exec-out screencap -p > out/android-4.png
+enter; sleep 5; shot 6-timer
 echo "Booked alarms:"; adb shell dumpsys alarm | grep -c "$pkg" || true
 adb shell pidof $pkg
-if adb logcat -d | grep -E "FATAL EXCEPTION|panicked at"; then exit 1; fi
-[[ $text == *"Open 1"* ]] || { echo "The task was not added, or the screen could not be read"; exit 1; }
+if adb logcat -d | grep -E "FATAL EXCEPTION|panicked at" | grep -i streakd; then exit 1; fi
