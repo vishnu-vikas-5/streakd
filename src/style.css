@@ -264,7 +264,8 @@ h2 { font-size: 16px; letter-spacing: -.01em; } .dialog > h2 { font-size: 21px; 
 .tour-body > .big { margin-bottom: 16px; }
 .tour .tour-note { margin-bottom: 12px; } .tour-note b { color: #2b211c; }
 .tour-tips { list-style: none; padding: 0; display: grid; gap: 11px; } .tour-tips li { display: grid; grid-template-columns: 112px 1fr; gap: 12px; font-size: 15px; line-height: 1.45; } .tour-tips span { color: #5a473a; }
-.tour-nav { display: flex; align-items: center; gap: 8px; padding-top: 16px; } .tour-nav span { flex: 1; }
+/* The main button comes first for keyboards and screen readers, and sits on the right. */
+.tour-nav { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; padding-top: 16px; } .tour-nav span { flex: 1; }
 .tour-nav .text { padding: 10px 8px; margin-left: -8px; }
 @media (max-width: 760px) {
   .tour { padding: var(--top) 0 0; background: #fff8ea; }

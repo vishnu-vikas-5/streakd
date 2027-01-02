@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs the apk on a running emulator, takes the welcome tour by keyboard as
+# Installs the apk on a running emulator, takes the welcome tour by touch as
 # a newcomer would, and checks that the task typed there ends up in the list.
 set -euo pipefail
 pkg=dev.streakd.todo
@@ -18,18 +18,19 @@ sees() {
   done
   echo "Did not see: $1"; shot failed; return 1
 }
+size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*} h=${size#*x}
+next() { adb shell input tap $((w * 84 / 100)) $((h * 94 / 100)); sleep 2; } # the button at the bottom right
 enter() { adb shell input keyevent ENTER; sleep 2; }
 
 sleep 12
 sees "set up your desk"; shot 1-tour
-enter; enter; shot 2-focus; enter; enter
+next; next; shot 2-focus; next; next
 sees "Add your first task"
 adb shell input text 'ship%sit%stomorrow'; sleep 1; shot 3-task
 enter; sees "Now finish one"
-enter; sees "You're ready"; shot 4-ready
-enter; sees "Open 1"; shot 5-list
+next; sees "You're ready"; shot 4-ready
+next; sees "Open 1"; shot 5-list
 
-size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*} h=${size#*x}
 adb shell input tap $((w / 2)) $((h * 94 / 100)); sleep 2
 enter; sleep 5; shot 6-timer
 echo "Booked alarms:"; adb shell dumpsys alarm | grep -c "$pkg" || true

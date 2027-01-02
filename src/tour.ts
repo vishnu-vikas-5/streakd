@@ -38,7 +38,7 @@ export function startTour(host: Host) {
   const screen = h("div", { class: "tour", role: "dialog", "aria-modal": "true", "aria-label": "Set up Streakd" },
     h("div", { class: "tour-card" },
       h("div", { class: "tour-view" }, canvas, dots),
-      h("div", { class: "tour-side" }, body, h("div", { class: "tour-nav" }, skip, h("span"), back, next))));
+      h("div", { class: "tour-side" }, body, h("div", { class: "tour-nav" }, next, back, h("span"), skip))));
 
   let leave: () => Promise<boolean> = async () => true;
 
